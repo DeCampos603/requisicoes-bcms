@@ -30,7 +30,7 @@ PROJETO = Path(__file__).resolve().parent
 if str(PROJETO) not in sys.path:
     sys.path.insert(0, str(PROJETO))
 
-from app import base, regras  # noqa: E402
+from app import base, plano_emissao, regras  # noqa: E402
 from app.dinheiro import brl  # noqa: E402
 
 LOCAL_ENTREGA = "Estrada São Pedro de Alcântara, 3506 - Realengo / Vila Militar (BCMS)"  # informado pelo usuário em 01/12/2026
@@ -141,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("json", help="JSON da requisição transcrita da foto")
     ap.add_argument("--tipo", default="requisicao", choices=sorted(regras.AVALIADORES))
     ap.add_argument("--gerar", action="store_true", help="regenera o PDF (grava em saida/ e no histórico)")
+    ap.add_argument("--plano", metavar="ARQ.json",
+                    help="grava o plano de emissão (minutas, NEs, crédito, descrições) para a skill /emitir-ne; só sem erro")
     ap.add_argument("--ciente", action="store_true",
                     help="registra ciência dos alertas atuais (só após o usuário revisá-los)")
     a = ap.parse_args(argv)
@@ -173,6 +175,16 @@ def main(argv: list[str] | None = None) -> int:
     if a.tipo == "requisicao" and not av.erros:
         print("\n== Roteiro Compras.gov.br Contratos (manual v1.45.0, págs. 113-120) ==")
         print("\n".join(roteiro_comprasgov(av)))
+
+    if a.plano:
+        if av.erros:
+            print("\nPlano não gravado: a requisição tem erro (corrija e reconfira).")
+        else:
+            plano = plano_emissao.montar_plano(av)
+            Path(a.plano).write_text(json.dumps(plano, ensure_ascii=False, indent=2), encoding="utf-8")
+            n_ne = sum(len(m["empenhos"]) for m in plano["minutas"])
+            print(f"\nPlano de emissão gravado em {a.plano}: {len(plano['minutas'])} minuta(s), {n_ne} NE/reforço(s)"
+                  + (f"; {len(plano['alertas_sem_ciencia'])} alerta(s) sem ciência bloqueiam a emissão" if plano["alertas_sem_ciencia"] else ""))
 
     if a.gerar:
         if not av.pode_gerar:
