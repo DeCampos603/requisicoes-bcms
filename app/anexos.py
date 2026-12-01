@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import tempfile
+import threading
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -114,6 +116,26 @@ def _apagar(caminho: Path) -> None:
         pass
 
 
+def _sincronizar_consulta_em_segundo_plano() -> None:
+    """Atualiza o banco do Consulta-Acervo-BCMS em segundo plano após upload local de NE/NC."""
+    if os.environ.get("REQEMP_SYNC_CONSULTA") == "0":
+        return
+    if config.DADOS.resolve() != (config.PROJETO / "dados").resolve():
+        return
+    script = config.REPO / "Consulta-Acervo-BCMS" / "scripts" / "gerar_banco_consulta.py"
+    if not script.is_file():
+        return
+
+    def _worker() -> None:
+        try:
+            from .importadores import sincronizar_consulta_acervo
+            sincronizar_consulta_acervo(progresso=lambda _m: None, atualizar_ponte=True)
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def _carimbo() -> str:
     return datetime.now().strftime("%Y%m%d%H%M%S")
 
@@ -195,6 +217,7 @@ def salvar_nc(conteudo: bytes, chave_esperada: str, emitente_esperado: str | Non
         nc["arquivo"], nc["caminho"], nc["ug_pasta"], nc["chave"] = destino.name, str(destino), ug_pasta, chave_pdf
         base.registrar_nc(nc)
         _auditar("NC", chave_pdf, nc["ug_emitente"], destino, conteudo)
+        _sincronizar_consulta_em_segundo_plano()
         return nc
     finally:
         _apagar(tmp)
@@ -234,6 +257,7 @@ def salvar_ne(conteudo: bytes, chave_esperada: str, ug_esperada: str | None = No
         completar_registro(ne)
         base.registrar_ne(ne)
         _auditar("NE", ne["chave"], ug, destino, conteudo)
+        _sincronizar_consulta_em_segundo_plano()
         return ne
     finally:
         _apagar(tmp)
@@ -346,8 +370,18 @@ def localizar_anexo_nc(fonte: dict) -> Path | None:
 
     # Busca recursiva resiliente em todas as pastas de NC
     if chave:
-        for base_dir in (config.DADOS / "nc", config.ANEXOS / "nc", config.EMPENHOS / "Notas de Crédito"):
-            if base_dir.is_dir():
+        diretorios_nc = [
+            config.DADOS_NC_DIRS.get(ug),
+            config.DADOS_NC_DIRS.get(outra_ug),
+            config.DADOS / "nc",
+            config.ANEXOS / "nc",
+            getattr(config, "EMPENHOS_RAIZ", None) and (config.EMPENHOS_RAIZ / "Notas de Crédito"),
+            getattr(config, "EMPENHOS", None) and (config.EMPENHOS / "Notas de Crédito"),
+            config.REPO / "Acervo-Empenhos-BCMS-2026" / "Notas de Crédito",
+            config.REPO / "EMPENHOS" / "Notas de Crédito",
+        ]
+        for base_dir in diretorios_nc:
+            if base_dir and base_dir.is_dir():
                 found = sorted(base_dir.rglob(f"*{chave}*.pdf"), reverse=True)
                 if found and found[0].is_file():
                     return found[0]
@@ -392,8 +426,19 @@ def localizar_anexo_ne(ne_dict: dict) -> Path | None:
 
     # Busca recursiva resiliente em todas as pastas de NE
     if chave:
-        for base_dir in (config.DADOS / "empenhos", config.ANEXOS / "ne", config.EMPENHOS / "Empenhos"):
-            if base_dir.is_dir():
+        diretorios_ne = [
+            config.DADOS_NE_DIRS.get(ug),
+            config.DADOS_NE_DIRS.get(outra_ug),
+            config.DADOS / "ne",
+            config.DADOS / "empenhos",
+            config.ANEXOS / "ne",
+            getattr(config, "EMPENHOS_RAIZ", None) and (config.EMPENHOS_RAIZ / "Empenhos"),
+            getattr(config, "EMPENHOS", None) and (config.EMPENHOS / "Empenhos"),
+            config.REPO / "Acervo-Empenhos-BCMS-2026" / "Empenhos",
+            config.REPO / "EMPENHOS" / "Empenhos",
+        ]
+        for base_dir in diretorios_ne:
+            if base_dir and base_dir.is_dir():
                 found = sorted(base_dir.rglob(f"*{chave}*.pdf"), reverse=True)
                 if found and found[0].is_file():
                     return found[0]

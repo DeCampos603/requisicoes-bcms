@@ -38,6 +38,7 @@ _padrao_empenhos = (
     else REPO / "EMPENHOS"
 )
 EMPENHOS_RAIZ = _pasta("EMPENHOS_RAIZ", _padrao_empenhos)
+EMPENHOS = EMPENHOS_RAIZ  # Alias para compatibilidade e resiliência
 NE_DIRS = {"160329": EMPENHOS_RAIZ / "Empenhos" / "160329", "167329": EMPENHOS_RAIZ / "Empenhos" / "167329"}
 NC_DIRS = {"160329": EMPENHOS_RAIZ / "Notas de Crédito" / "160329", "167329": EMPENHOS_RAIZ / "Notas de Crédito" / "167329"}
 

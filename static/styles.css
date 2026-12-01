@@ -817,6 +817,7 @@ tr.bloqueado td { color: var(--muted); background: var(--surface-2); }
 .doc-adesao.enviado .rotulo em.obrig { color: var(--ok); border-color: var(--ok); }
 .doc-ok { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
 .doc-adesao input[type="file"] { font: inherit; max-width: 100%; }
+.acoes-forn { padding: 8px 12px; border-top: 1px dashed var(--line); display: flex; justify-content: flex-start; align-items: center; gap: 8px; background: var(--surface); }
 .rodape-forn { padding: 8px 12px; background: var(--surface-2); text-align: right; font-weight: 700; }
 
 /* abas do painel lateral e prévia ao vivo do DIEx */

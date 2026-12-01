@@ -40,7 +40,7 @@ UASG_BCMS = "160329"
 
 # UASGs Gerenciadoras parceiras do ecossistema militar (1ª RM / COLOG)
 UASGS_PARCEIRAS = [
-    ("160238", "Base de Administração e Apoio do CML (BA Ap Log Ex)"),
+    ("160238", "Base de Administração e Apoio do CML (Ba Ap Log)"),
     ("160246", "Depósito Central de Armamento (DCA)"),
     ("160200", "Parque Regional de Manutenção da 1ª RM (Pq R Mnt/1)"),
     ("160040", "Batalhão de Manutenção e Armamento Pesado"),
@@ -406,15 +406,36 @@ def consultar_pncp_em_andamento(forcar_atualizacao: bool = False, progresso: Cal
             vistos.add(chave)
             unicos.append(p)
 
+    # Proteção contra coleta parcial por rate-limit/timeout da API do PNCP:
+    # mescla os registros novos sobre o cache anterior se a nova coleta trouxer < 70% do histórico.
+    anteriores: list[dict] = []
+    if cache_path.is_file():
+        try:
+            anteriores = json.loads(cache_path.read_text(encoding="utf-8")).get("pregoes") or []
+        except Exception:
+            anteriores = []
+    if anteriores and len(unicos) < int(len(anteriores) * 0.7):
+        progresso(
+            f"  [Aviso] Coleta PNCP parcial ({len(unicos)} vs {len(anteriores)} no cache anterior); "
+            f"mesclando registros para evitar regressão."
+        )
+        mesclados: dict[str, dict] = {}
+        for p in anteriores:
+            mesclados[f"{p.get('ugg', '')}:{p.get('numero', '')}/{p.get('ano', '')}"] = p
+        for p in unicos:
+            mesclados[f"{p.get('ugg', '')}:{p.get('numero', '')}/{p.get('ano', '')}"] = p
+        unicos = list(mesclados.values())
+
     # Grava cache local atômico (só sobrescreve se obteve dados ou se ainda não existia cache válido)
     try:
         cache_data = {"timestamp": time.time(), "data_consulta": datetime.now().strftime("%d/%m/%Y %H:%M"), "total": len(unicos), "pregoes": unicos}
         if unicos or not cache_path.is_file():
-            cache_path.write_text(json.dumps(cache_data, ensure_ascii=False, indent=1), encoding="utf-8")
+            payload = json.dumps(cache_data, ensure_ascii=False, indent=1)
+            cache_path.write_text(payload, encoding="utf-8")
             # Sincroniza também com Dashboard-Pregoes-BCMS/data/pncp_cache.json
             dash_cache = config.REPO / "Dashboard-Pregoes-BCMS" / "data" / "pncp_cache.json"
             if dash_cache.parent.is_dir():
-                dash_cache.write_text(json.dumps(cache_data, ensure_ascii=False, indent=1), encoding="utf-8")
+                dash_cache.write_text(payload, encoding="utf-8")
     except Exception as e:
         log.warning("Falha ao gravar cache PNCP: %s", e)
 

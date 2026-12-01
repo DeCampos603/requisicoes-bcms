@@ -195,7 +195,7 @@ def payload_requisicao(**sobrescrever) -> dict:
         "licitacao": {"pregao_id": "160329:90001/2026:GERENCIADORA"},
         "finalidade": {"id": "MNT_VTR_NBLD"},
         "fonte": {"nc": "2026NC000100"},
-        "tipo_empenho": "GLOBAL", "contrato": {"possui": False},
+        "tipo_empenho": "ORDINARIO", "contrato": {"possui": False},  # compra por ata, pagamento único (manual 2.2, p. 22)
         "pca": {"consta": True, "classe": "2540 - PECAS DE VIATURAS", "contratacao": "160329-7/2026"},
         "fornecedores": [{"cnpj": "29.381.249/0001-76", "nome": "AM21 AUTO PECAS E MOTORES LTDA", "itens": [
             {"item": 1, "si": "39", "descricao": "PECA MECANICA ELETRICA VEICULO AUTOMOTIVO TESTE", "und": "Und", "qtde": "10", "valor_unit": "100,00"}]}],

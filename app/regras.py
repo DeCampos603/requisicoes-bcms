@@ -43,6 +43,8 @@ class Achado:
     mensagem: str
     base_legal: str | None = None
     acao: str | None = None  # "upload_nc" | "upload_ne" — a interface mostra o envio de arquivo
+    de: str | None = None    # valor como veio na requisição (foto) — alimenta a tabela "foto × correto"
+    para: str | None = None  # valor correto pela base (ata, saldo, cálculo) ou o que se sugere
 
     @property
     def chave(self) -> str:
@@ -51,7 +53,7 @@ class Achado:
 
     def to_dict(self) -> dict:
         return {"nivel": self.nivel, "codigo": self.codigo, "campo": self.campo, "mensagem": self.mensagem,
-                "base_legal": self.base_legal, "acao": self.acao, "chave": self.chave}
+                "base_legal": self.base_legal, "acao": self.acao, "chave": self.chave, "de": self.de, "para": self.para}
 
 
 @dataclass
@@ -61,11 +63,13 @@ class Avaliacao:
     norm: dict[str, Any] = field(default_factory=dict)
     ciente: set[str] = field(default_factory=set)
 
-    def erro(self, codigo: str, campo: str, msg: str, base_legal: str | None = None, acao: str | None = None):
-        self.achados.append(Achado("ERRO", codigo, campo, msg, base_legal, acao))
+    def erro(self, codigo: str, campo: str, msg: str, base_legal: str | None = None, acao: str | None = None,
+             de: str | None = None, para: str | None = None):
+        self.achados.append(Achado("ERRO", codigo, campo, msg, base_legal, acao, de, para))
 
-    def alerta(self, codigo: str, campo: str, msg: str, base_legal: str | None = None):
-        self.achados.append(Achado("ALERTA", codigo, campo, msg, base_legal))
+    def alerta(self, codigo: str, campo: str, msg: str, base_legal: str | None = None,
+               de: str | None = None, para: str | None = None):
+        self.achados.append(Achado("ALERTA", codigo, campo, msg, base_legal, None, de, para))
 
     def info(self, codigo: str, campo: str, msg: str, base_legal: str | None = None):
         self.achados.append(Achado("INFO", codigo, campo, msg, base_legal))
@@ -144,6 +148,33 @@ def _cat(chave: str, id_: str | None, campo: str = "id") -> dict | None:
         if e.get(campo) == id_:
             return e
     return None
+
+
+# Unidades que não se fracionam (quantidade inteira); Kg, L, m, m², m³, Mês, Hora e SV aceitam decimal.
+UNIDADES_INTEIRAS = {"Und", "Pç", "Par", "Jg", "Kit", "Cx", "Pct", "Rolo", "Fr", "Gl", "Sc"}
+# ND 339030: 01-03 combustíveis e lubrificantes, 04 gás engarrafado — o manual cita combustível como caso de Estimativo.
+SI_COMBUSTIVEL = {"01", "02", "03", "04"}
+BASE_TIPO_EMPENHO = ("Lei 4.320/1964, art. 60; Manual 2.2 Execução Financeira (3ª Ed., out/2025), p. 22; "
+                     "DCont 1 Gestão dos Recursos Financeiros (6ª Ed., jun/2026), p. 14-15")
+
+
+def _q(x: Decimal) -> str:
+    """Quantidade sem zeros à direita, vírgula decimal (12 → '12'; 1.50 → '1,5')."""
+    return format(x.normalize(), "f").replace(".", ",")
+
+
+def _conferir_total_informado(av: Avaliacao, campo: str, informado, calculado: Decimal | None, codigo: str, rotulo: str) -> None:
+    """Total escrito na requisição × total recalculado (quantidade × unitário, em centavos). Erro: o documento assinado diz outro valor."""
+    if informado in (None, "") or calculado is None:
+        return
+    try:
+        v = parse_decimal(informado)
+    except ValorInvalido:
+        av.erro("VALOR_INVALIDO", campo, f"{rotulo}: total informado ilegível ({informado}).")
+        return
+    if v.quantize(Decimal("0.01")) != calculado.quantize(Decimal("0.01")):
+        av.erro(codigo, campo, f"{rotulo}: o total escrito na requisição ({brl(v)}) não bate com o cálculo ({brl(calculado)}).",
+                "Lei 4.320/1964, art. 61 (a NE indica a importância da despesa)", de=brl(v), para=brl(calculado))
 
 
 def _data_br_iso(txt: str | None) -> date | None:
@@ -706,6 +737,20 @@ def _avaliar_contrato_pca(av: Avaliacao, d: dict, modalidade: str | None, data_d
     return out_c, out_p
 
 
+def _descricao_bate_com_ata(desc: str, desc_ata: str) -> bool:
+    """Aceita a descrição completa da ata ou o resumo dos primeiros 200 caracteres + '...'."""
+    a = re.sub(r"\s+", " ", desc_ata or "").strip().upper()
+    b = re.sub(r"\s+", " ", desc or "").strip().upper()
+    if b == a:
+        return True
+    if len(a) > 200:
+        p = a[:200]
+        pr = p.rstrip()
+        if b in {pr, f"{pr}...", f"{pr}…", f"{p}...", f"{p}…"}:
+            return True
+    return False
+
+
 def _checar_subitem(av: Avaliacao, pi: str, n_item, desc: str | None, si: str | None, fonte: dict | None,
                     objeto: str | None, fontes: list[dict] | None = None) -> dict | None:
     """Sugere o subitem pela ND da NC (ou pela ND de destino do detalhamento) e confere o SI informado."""
@@ -726,7 +771,8 @@ def _checar_subitem(av: Avaliacao, pi: str, n_item, desc: str | None, si: str | 
             rec = next((x for x in r["sugestoes"] if x["subitem"] == r["recomendada"]), None)
             av.alerta("SI_DIVERGE_SUGESTAO", f"{pi}.si",
                       f"Item {n_item}: o subitem sugerido para a ND {nd} é {r['recomendada']} – {rec['nome'] if rec else ''} "
-                      f"({rec['confianca'] if rec else ''}); foi informado {si}.")
+                      f"({rec['confianca'] if rec else ''}); foi informado {si}.",
+                      de=f"SI {si}", para=f"SI {r['recomendada']}")
     if r["nd_diverge"]:
         g = r["global_"]
         if not any(f_.get("nd") == g.get("nd") for f_ in todas_fontes):
@@ -790,6 +836,19 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
                 av.erro("UND_INVALIDA", f"{pi}.und", "Selecione a unidade de fornecimento na lista.")
             qtde = _dec(av, f"{pi}.qtde", it.get("qtde"), "Quantidade")
             vu = _dec(av, f"{pi}.valor_unit", it.get("valor_unit"), "Valor unitário")
+            try:  # parte do item que já está empenhada (NE inicial do mesmo fornecedor); o reforço entra como se fosse a NE inicial completa
+                ja = parse_decimal(it.get("ja_empenhada") or "0")
+            except ValorInvalido:
+                av.erro("VALOR_INVALIDO", f"{pi}.ja_empenhada", "Quantidade já empenhada: informe um número (ex.: 6).")
+                ja = ZERO
+            if qtde is not None and (ja < 0 or ja > qtde):
+                av.erro("JA_EMPENHADA_INVALIDA", f"{pi}.ja_empenhada", "A quantidade já empenhada não pode ser negativa nem maior que a quantidade do item.")
+                ja = ZERO
+            if qtde is not None and ja > 0:
+                av.info("ITEM_JA_EMPENHADO", f"{pi}.qtde",
+                        f"Item {it.get('item')}: {ja} un. já empenhadas{' (' + str(f.get('ne_inicial')) + ')' if f.get('ne_inicial') else ''}; "
+                        + (f"saldo da ata e crédito da NC são conferidos só para as {qtde - ja} un. restantes." if qtde > ja
+                           else "nada a empenhar neste item: saldo da ata e crédito da NC não são consumidos de novo."))
             if qtde is not None and (qtde.as_tuple().exponent < -6):
                 av.erro("QTDE_CASAS", f"{pi}.qtde", "Quantidade com mais de 6 casas decimais.")
             if vu is not None and (vu.as_tuple().exponent < -4):
@@ -801,6 +860,11 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
             total = total_item(qtde, vu) if (qtde is not None and vu is not None) else None
             if total is not None and total <= 0:
                 av.erro("ITEM_TOTAL_ZERO", f"{pi}.qtde", "O total do item ficou em R$ 0,00 (quantidade × valor unitário, arredondado em centavos): confira os valores.")
+            _conferir_total_informado(av, f"{pi}.total_informado", it.get("total_informado"), total, "ITEM_TOTAL_INFORMADO_DIVERGE",
+                                      f"Item {it.get('item')}")
+            if qtde is not None and und in UNIDADES_INTEIRAS and qtde != qtde.to_integral_value():
+                av.alerta("QTDE_FRACIONADA", f"{pi}.qtde", f"Item {it.get('item')}: quantidade fracionada ({_q(qtde)}) em unidade que não se divide ({und}).",
+                          de=f"{_q(qtde)} {und}", para="quantidade inteira")
             # cruzamento com a ata (pregão da base)
             ref = ref_da_ata(n_item, cnpj) if (catalogo is not None and n_item is not None) else None
             if catalogo is not None and n_item is not None:
@@ -812,7 +876,8 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
                         try:
                             if validar_documento_favorecido(ref["fornecedor_cnpj"]) != cnpj:
                                 av.erro("FORNECEDOR_DIVERGE_ATA", f"{pf}.cnpj",
-                                        f"O item {n_item} está registrado em ata para {ref.get('fornecedor_nome')} ({ref['fornecedor_cnpj']}), não para este fornecedor.")
+                                        f"O item {n_item} está registrado em ata para {ref.get('fornecedor_nome')} ({ref['fornecedor_cnpj']}), não para este fornecedor.",
+                                        de=f"{cnpj} {nome or ''}".strip(), para=f"{ref['fornecedor_cnpj']} {ref.get('fornecedor_nome') or ''}".strip())
                         except ErroFormato:
                             pass
                     ref_vu = Decimal(ref["valor_unitario"]) if ref.get("valor_unitario") not in (None, "None") else None
@@ -823,7 +888,7 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
                             if vu > ref_vu:
                                 av.erro("VU_ACIMA_ATA", f"{pi}.valor_unit",
                                         "Ata por maior desconto (item registrado a R$ 1,00): o valor unitário não pode ser maior que R$ 1,00.",
-                                        "Lei 14.133/2021, art. 82, V")
+                                        "Lei 14.133/2021, art. 82, V", de=fmt_vu(vu), para="até R$ 1,00 (desconto da proposta)")
                             elif vu < ref_vu:
                                 av.info("DESCONTO_ATA", f"{pi}.valor_unit",
                                         f"Item {n_item}: ata por maior desconto — preço líquido de {fmt_vu(vu)} por unidade de valor "
@@ -831,13 +896,14 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
                         elif ref_vu != vu:
                             av.erro("VU_DIVERGE_ATA", f"{pi}.valor_unit",
                                     f"Valor unitário diferente do registrado em ata ({fmt_vu(ref_vu)}).",
-                                    "Lei 14.133/2021, art. 82 (preços registrados)")
-                    if desc and ref.get("descricao") and re.sub(r"\s+", " ", ref["descricao"]).strip().upper() != re.sub(r"\s+", " ", desc).strip().upper():
-                        av.alerta("DESCRICAO_DIVERGE_ATA", f"{pi}.descricao", f"Item {n_item}: a descrição foi alterada em relação à ata. Mantenha a descrição idêntica à da ata.")
+                                    "Lei 14.133/2021, art. 82 (preços registrados)", de=fmt_vu(vu), para=fmt_vu(ref_vu))
+                    if desc and ref.get("descricao") and not _descricao_bate_com_ata(desc, ref["descricao"]):
+                        av.alerta("DESCRICAO_DIVERGE_ATA", f"{pi}.descricao", f"Item {n_item}: a descrição foi alterada em relação à ata. Mantenha a descrição da ata (completa ou resumida nos primeiros 200 caracteres).")
                     saldo = Decimal(ref["qtd_saldo"]) if ref.get("qtd_saldo") not in (None, "None") else None
-                    if saldo is not None and qtde is not None and qtde > saldo:
-                        av.erro("QTDE_ACIMA_SALDO", f"{pi}.qtde", f"Item {n_item}: quantidade ({qtde}) maior que o saldo do BCMS na ata ({saldo}).",
-                                "Decreto 11.462/2023, arts. 31 e 32")
+                    if saldo is not None and qtde is not None and qtde - ja > saldo:
+                        av.erro("QTDE_ACIMA_SALDO", f"{pi}.qtde", f"Item {n_item}: quantidade ({qtde - ja}) maior que o saldo do BCMS na ata ({saldo}).",
+                                "Decreto 11.462/2023, arts. 31 e 32", de=f"{_q(qtde)} {und or ''}".strip(),
+                                para=f"até {_q(saldo + ja)} {und or ''}".strip() + (f" ({_q(ja)} já empenhadas)" if ja > 0 else ""))
                     if saldo is None:
                         av.info("SALDO_ATA_NAO_CONFERIDO", f"{pi}.qtde", f"Item {n_item}: saldo na ata não disponível na base.")
                     fim = _iso_para_data(ref.get("vigencia_fim"))
@@ -852,7 +918,8 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
                                   "Decreto 11.462/2023, art. 34, parágrafo único")
             if desc is None or und not in unidades or qtde is None or vu is None or si is None or n_item is None:
                 ok_geral = False
-            sugestao = _checar_subitem(av, pi, n_item, desc, si, fonte, d.get("objeto"), fontes=fontes)
+            desc_para_si = ref["descricao"] if (ref and ref.get("descricao") and desc and _descricao_bate_com_ata(desc, ref["descricao"])) else desc
+            sugestao = _checar_subitem(av, pi, n_item, desc_para_si, si, fonte, d.get("objeto"), fontes=fontes)
             ref_cat = ref
             if ref_cat and ref_cat.get("catmat"):
                 itens_cat.append({"tipo": modulo_pca.tipo_catalogo(ref_cat.get("catalogo")), "codigo": ref_cat["catmat"],
@@ -863,11 +930,14 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
                     itens_cat.append({"tipo": "S" if d.get("objeto") == "SERVICO" else "M", "codigo": cod, "descricao": (desc or "")[:100],
                                       "valor": float(total) if total is not None else 0.0})
             itens.append({"item": n_item, "si": si, "descricao": desc, "und": und, "qtde": qtde, "valor_unit": vu, "total": total,
-                          "sugestao_si": sugestao})
+                          "sugestao_si": sugestao, "ja_empenhada": ja})
         if not (cnpj and nome):
             ok_geral = False
-        saida.append({"cnpj": cnpj, "nome": nome, "itens": itens,
-                      "total": sum((i["total"] for i in itens if i["total"] is not None), ZERO)})
+        tot_f = sum((i["total"] for i in itens if i["total"] is not None), ZERO)
+        if all(i["total"] is not None for i in itens):
+            _conferir_total_informado(av, f"{pf}.total_informado", f.get("total_informado"), tot_f, "FORNECEDOR_TOTAL_INFORMADO_DIVERGE",
+                                      f"Subtotal de {nome or 'fornecedor ' + str(fi + 1)}")
+        saida.append({"cnpj": cnpj, "nome": nome, "itens": itens, "ne_inicial": f.get("ne_inicial"), "total": tot_f})
     if atas:
         av.norm["atas"] = atas
     av.norm["itens_catalogo"] = itens_cat
@@ -963,6 +1033,42 @@ def _conferir_pca(av: Avaliacao, pca_norm: dict | None, d: dict, data_doc: date 
     return resumo
 
 
+def _limite_descricao(d: dict) -> int | None:
+    """Resumo da descrição do item no PDF (só no documento; a conferência usa o texto completo). Padrão 200; aceita 60 a 200."""
+    try:
+        v = int(d.get("limite_descricao"))
+    except (TypeError, ValueError):
+        return None
+    return v if 60 <= v <= 200 else None
+
+
+def _avaliar_tipo_empenho(av: Avaliacao, te: dict | None, objeto: str | None, contrato: dict | None, blocos_in: list[dict]) -> None:
+    """Coerência do tipo de empenho com a despesa (manual 2.2 Execução Financeira, p. 22):
+    Ordinário = valor fixo, pagamento de uma só vez; Estimativo = montante que não se determina antes (água, energia,
+    combustível); Global = despesa contratual ou de valor determinado sujeita a parcelamento (ex.: aluguel).
+    Só alerta: a escolha depende de como a despesa será paga, que a base não conhece."""
+    if not te:
+        return
+    tem_contrato = bool((contrato or {}).get("possui"))
+    sis = {str(it.get("si") or "").zfill(2) for b in blocos_in for f in b.get("fornecedores") or [] for it in f.get("itens") or []}
+    tid = te.get("id")
+    if tid == "GLOBAL" and not tem_contrato:
+        av.alerta("TIPO_EMPENHO_GLOBAL_SEM_CONTRATO", "tipo_empenho",
+                  "Global é para despesa contratual ou de valor determinado sujeita a parcelamento (ex.: aluguel). "
+                  "Compra por ata, sem contrato, com entrega e pagamento de uma vez é Ordinário. Mantenha Global só se houver parcelas.",
+                  BASE_TIPO_EMPENHO, de="Global", para="Ordinário (se o pagamento for único)")
+    elif tid == "ESTIMATIVO" and objeto == "MATERIAL" and not (sis & SI_COMBUSTIVEL):
+        av.alerta("TIPO_EMPENHO_ESTIMATIVO_VALOR_CERTO", "tipo_empenho",
+                  "Estimativo é para montante que não se pode determinar antes (água, energia, combustível). "
+                  "Material com quantidade e preço de ata tem valor certo: o tipo indicado é Ordinário.",
+                  BASE_TIPO_EMPENHO, de="Estimativo", para="Ordinário")
+    elif tid == "ORDINARIO" and objeto == "SERVICO" and tem_contrato:
+        av.alerta("TIPO_EMPENHO_ORDINARIO_CONTRATO", "tipo_empenho",
+                  "Serviço com contrato costuma ser pago em parcelas: nesse caso o tipo é Global (valor conhecido) "
+                  "ou Estimativo (valor que depende do consumo). Ordinário só se o pagamento for único.",
+                  BASE_TIPO_EMPENHO, de="Ordinário", para="Global ou Estimativo (se houver parcelas)")
+
+
 def avaliar_requisicao(d: dict) -> Avaliacao:
     hoje = _iso_para_data(d.get("hoje")) or date.today()
     av = Avaliacao("REQUISICAO", ciente=set(d.get("alertas_ciente") or []))
@@ -982,14 +1088,21 @@ def avaliar_requisicao(d: dict) -> Avaliacao:
     contrato, pca = _avaliar_contrato_pca(av, d, (lic or {}).get("modalidade"), data_doc)
 
     # total primeiro (a NC confere saldo contra ele), mas a NC é necessária para o cruzamento de ND nos itens
+    # Pregões adicionais na mesma requisição (ex.: reforço de um pregão + itens novos de outros): cada bloco é
+    # {"licitacao": {...}, "fornecedores": [...]} e entra na ordem pregão → empresas → pregão → empresas.
+    extras = d.get("licitacoes_extras") if isinstance(d.get("licitacoes_extras"), list) else []
+    blocos_in = [d] + [e for e in extras if isinstance(e, dict)]
     total_prev = ZERO
-    for f in d.get("fornecedores") or []:
-        for it in f.get("itens") or []:
-            try:
-                total_prev += total_item(parse_decimal(it.get("qtde")), parse_decimal(it.get("valor_unit")))
-            except (ValorInvalido, TypeError, ArithmeticError):
-                pass
-    descricoes = [str(it.get("descricao") or "") for f in d.get("fornecedores") or [] for it in f.get("itens") or []]
+    for bloco_in in blocos_in:
+        for f in bloco_in.get("fornecedores") or []:
+            for it in f.get("itens") or []:
+                try:
+                    # o que já está empenhado (NE inicial) não consome crédito de novo: o saldo da NC vale só para o restante
+                    restante = parse_decimal(it.get("qtde")) - parse_decimal(it.get("ja_empenhada") or "0")
+                    total_prev += total_item(max(restante, ZERO), parse_decimal(it.get("valor_unit")))
+                except (ValorInvalido, TypeError, ArithmeticError):
+                    pass
+    descricoes = [str(it.get("descricao") or "") for b in blocos_in for f in b.get("fornecedores") or [] for it in f.get("itens") or []]
 
     # Suporte a múltiplas fontes de recurso (NCs) ou fonte única
     fontes_in = d.get("fontes")
@@ -1033,6 +1146,35 @@ def avaliar_requisicao(d: dict) -> Avaliacao:
     fonte_ok = fontes_ok[0] if fontes_ok else None
     fornecedores = _avaliar_itens_requisicao(av, d, lic, fonte_ok, hoje, data_doc, fontes=fontes_ok)
     total = sum((f["total"] for f in fornecedores), ZERO) if fornecedores else total_prev
+    if extras:  # a conferência dos blocos adicionais reaproveita este mesmo avaliador (ata, saldo, vigência, subelemento por pregão)
+        total_blocos = total
+        blocos_norm = [{"licitacao": lic, "fornecedores": fornecedores or []}]
+        itens_cat_todos = list(av.norm.get("itens_catalogo", []))
+        for k, ex in enumerate(e for e in extras if isinstance(e, dict)):
+            prefixo = f"licitacoes_extras[{k}]"
+            sub = {**d, "licitacao": ex.get("licitacao") or {}, "fornecedores": ex.get("fornecedores") or [],
+                   "licitacoes_extras": [], "adesao": None, "total_informado": None}
+            sub_av = avaliar_requisicao(sub)
+            lic_x = sub_av.norm.get("licitacao")
+            rotulo = f"[Pregão {lic_x['numero']} · UASG {lic_x['ugg']}] " if lic_x else f"[Pregão adicional {k + 1}] "
+            for a in sub_av.achados:  # cabeçalho, NC, PCA e saldo da NC já foram conferidos no bloco principal
+                if a.campo.startswith(("licitacao", "fornecedores")):
+                    av.achados.append(Achado(a.nivel, a.codigo, f"{prefixo}.{a.campo}", rotulo + a.mensagem, a.base_legal, a.acao,
+                                             a.de, a.para))
+            if lic_x and (lic_x.get("modalidade") != "PREGAO" or lic_x.get("tipo_unidade") == "NAO_PARTICIPANTE"):
+                av.erro("PREGAO_ADICIONAL_NAO_SUPORTADO", f"{prefixo}.licitacao",
+                        rotulo + "Pregão adicional só aceita ata como unidade gerenciadora ou participante. Adesão (carona), dispensa e contrato "
+                        "exigem requisição própria.")
+            forn_x = sub_av.norm.get("fornecedores") or []
+            if lic_x and forn_x:
+                blocos_norm.append({"licitacao": lic_x, "fornecedores": forn_x})
+                total_blocos += sum((f["total"] for f in forn_x), ZERO)
+            itens_cat_todos += sub_av.norm.get("itens_catalogo", [])
+        av.norm["itens_catalogo"] = itens_cat_todos
+        total = total_blocos
+    if fornecedores:
+        _conferir_total_informado(av, "total_informado", d.get("total_informado"), total, "TOTAL_INFORMADO_DIVERGE", "Total da requisição")
+        _avaliar_tipo_empenho(av, te, objeto, contrato, blocos_in)
     _avaliar_limite_dispensa(av, lic, total, data_doc)
     resumo_pca = _conferir_pca(av, pca, d, data_doc, av.norm.get("itens_catalogo", []), (fin or {}).get("texto"))
 
@@ -1070,7 +1212,10 @@ def avaliar_requisicao(d: dict) -> Avaliacao:
         "resumo": resumo, "cabecalho": cab, "objeto": objeto, "licitacao": lic, "adesao": adesao, "finalidade": fin,
         "tipo_empenho": te, "contrato": contrato, "pca": pca, "fonte": fonte_ok, "fontes": fontes_ok,
         "fornecedores": fornecedores, "total": total, "anexar_nc": _bool(d.get("anexar_nc"), padrao=True),
+        "limite_descricao": _limite_descricao(d),
     })
+    if extras:
+        av.norm["licitacoes"] = blocos_norm
     return av
 
 

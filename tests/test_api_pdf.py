@@ -200,7 +200,7 @@ def test_requisicao_sem_citacoes_retiradas_a_pedido_do_usuario(client):
     for retirada in ("Os valores unitários são os registrados", "Lei 4.320/1964", "substituirá o instrumento de contrato",
                      "arts. 12, VII, e 18", "Painel de Capacidade de Empenho"):
         assert retirada not in texto, retirada
-    assert "3. Tipo de Empenho: GLOBAL." in texto and "4. Contrato: NÃO." in texto
+    assert "3. Tipo de Empenho: ORDINÁRIO." in texto and "4. Contrato: NÃO." in texto
     assert "5. Classe/Grupo PCA 2026: 2540 - PECAS DE VIATURAS." in texto and "6. Nr da contratação PCA 2026: 160329-7/2026." in texto
     assert "art. 150 da Lei 14.133/2021" in texto and "IG 12-02" in texto  # as demais citações permanecem
 
@@ -325,4 +325,107 @@ def test_defasagem_status_e_calculo(client):
     assert base.calcular_dias_defasagem("2026-09-01", date(2026, 9, 11)) == 10
     assert base.calcular_dias_defasagem("01/09/2026 10:00", date(2026, 9, 21)) == 20
     assert base.calcular_dias_defasagem(None) is None
+
+
+def test_resumir_descricao_200_caracteres_e_reticencias():
+    curta = "CIMENTO PORTLAND COMUM 50KG"
+    assert textos.resumir_descricao(curta) == curta
+    exata = "A" * 200
+    assert textos.resumir_descricao(exata) == exata
+    longa = "PARAFUSO SEXTAVADO ACO INOX " * 15
+    resumo = textos.resumir_descricao(longa)
+    assert resumo.endswith("...") and len(resumo) <= 203
+    assert textos.resumir_descricao(resumo) == resumo  # não duplica reticências
+
+
+def test_mesma_empresa_varios_itens_gera_bloco_unico_e_descricao_200_chars(client, repo):
+    from docx import Document
+
+    desc_1 = ("TOMADA EMBUTIR UNIVERSAL 2P 10A 250V ESPELHO ALUMINIO " * 6) + "FINAL_OCULTO_ITEM_1"
+    desc_2 = ("DISJUNTOR BIPOLAR DIN CURVA C 32A TERMOMAGNETICO " * 7) + "FINAL_OCULTO_ITEM_2"
+    assert len(desc_1) > 250 and len(desc_2) > 250
+
+    p = payload_requisicao(
+        modalidade="DISPENSA",
+        licitacao={"numero": "15/2026", "fundamento_dispensa": "ART75_II"},
+        contrato={"possui": False, "hipotese": "ART95_I"},
+        fornecedores=[{
+            "cnpj": "29.381.249/0001-76",
+            "nome": "AM21 AUTO PECAS E MOTORES LTDA",
+            "itens": [
+                {"item": 1, "si": "26", "descricao": desc_1, "und": "Und", "qtde": "10", "valor_unit": "10,00"},
+                {"item": 2, "si": "26", "descricao": desc_2, "und": "Und", "qtde": "5", "valor_unit": "20,00"},
+            ],
+        }],
+    )
+    r = client.post("/api/gerar/requisicao", json=p)
+    assert r.status_code == 200, r.text
+    corpo = r.json()
+
+    pdf = pymupdf.open(config.SAIDA / corpo["documento"])
+    texto_pdf = " ".join(" ".join(pg.get_text().split()) for pg in pdf)
+    # Bloco único para a empresa (não repete cabeçalho na mesma página nem gera TOTAL GERAL)
+    assert texto_pdf.count("29.381.249/0001-76 - AM21 AUTO PECAS E MOTORES LTDA") == 1
+    assert texto_pdf.count("TOTAL DO FORNECEDOR") == 1
+    assert "TOTAL GERAL" not in texto_pdf
+    # Descrições truncadas em 200 caracteres + "..."
+    assert "FINAL_OCULTO_ITEM_1" not in texto_pdf
+    assert "FINAL_OCULTO_ITEM_2" not in texto_pdf
+    assert "..." in texto_pdf
+
+    doc_word = Document(str(config.SAIDA / corpo["docx"]))
+    # python-docx repete row.cells em células mescladas (gridSpan); deduplicar por c._tc
+    celulas_unicas = []
+    vistos_tc = set()
+    for tbl in doc_word.tables:
+        for row in tbl.rows:
+            for c in row.cells:
+                if c._tc not in vistos_tc:
+                    vistos_tc.add(c._tc)
+                    celulas_unicas.append(c.text.strip())
+    txt_word = " ".join(celulas_unicas)
+    assert txt_word.count("29.381.249/0001-76 - AM21 AUTO PECAS E MOTORES LTDA") == 1
+    assert txt_word.count("TOTAL DO FORNECEDOR") == 1
+    assert "TOTAL GERAL" not in txt_word
+    assert "FINAL_OCULTO_ITEM_1" not in txt_word
+    assert "FINAL_OCULTO_ITEM_2" not in txt_word
+    assert "..." in txt_word
+
+    # Garante também no texto montado que a descrição não passa de 200 caracteres + "..."
+    tbl_forn = [tbl for tbl in doc_word.tables if "AM21 AUTO PECAS" in tbl.cell(0, 0).text]
+    assert len(tbl_forn) == 1
+    assert len(tbl_forn[0].rows[2].cells[2].text.strip()) <= 203
+    assert tbl_forn[0].rows[2].cells[2].text.strip().endswith("...")
+    assert len(tbl_forn[0].rows[3].cells[2].text.strip()) <= 203
+    assert tbl_forn[0].rows[3].cells[2].text.strip().endswith("...")
+
+
+def test_pdf_tabela_longa_com_varios_itens_nao_duplica_cabecalho_na_mesma_pagina(repo, tmp_path):
+    from decimal import Decimal
+    from app import pdf_docs, regras
+
+    itens = [
+        {
+            "item": i,
+            "si": "39",
+            "descricao": f"ITEM {i:02d} " + ("PECA MECANICA AUTOMOTIVA PESADA " * 10),
+            "und": "Und",
+            "qtde": Decimal("1"),
+            "valor_unit": Decimal("100"),
+            "total": Decimal("100"),
+        }
+        for i in range(1, 15)
+    ]
+    p_norm = payload_requisicao()
+    av = regras.avaliar_requisicao(p_norm)
+    norm = dict(av.norm)
+    norm["fornecedores"] = [{"cnpj": "29.381.249/0001-76", "nome": "AM21 AUTO PECAS E MOTORES LTDA", "itens": itens, "total": Decimal("1400")}]
+    doc = textos.montar_requisicao(norm)
+    assert len(doc["tabelas"]) == 1
+    destino = tmp_path / "muitos_itens.pdf"
+    pdf_docs.gerar_pdf_documento(doc, destino)
+    pdf = pymupdf.open(str(destino))
+    for pg in pdf:
+        txt = " ".join(pg.get_text().split())
+        assert txt.count("29.381.249/0001-76 - AM21 AUTO PECAS E MOTORES LTDA") <= 1
 

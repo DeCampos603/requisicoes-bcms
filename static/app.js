@@ -77,6 +77,45 @@ function mesclar(base, extra) {
   for (const k of Object.keys(extra || {})) out[k] = (k in base && typeof base[k] === 'object' && base[k] !== null && !Array.isArray(base[k])) ? mesclar(base[k], extra[k]) : extra[k];
   return out;
 }
+function normalizarDocFornecedor(v) {
+  return String(v ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+}
+function resumirDescricao(txt, limite = 200) {
+  const s = String(txt ?? '').replace(/\s+/g, ' ').trim();
+  if (s.length <= limite) return s;
+  if (s.length <= limite + 3 && (s.endsWith('...') || s.endsWith('…'))) {
+    return s.endsWith('…') ? `${s.slice(0, -1)}...` : s;
+  }
+  return `${s.slice(0, limite).trimEnd()}...`;
+}
+function consolidarFornecedores(lista) {
+  if (!Array.isArray(lista)) return { lista: [], mesclou: false };
+  const grupos = new Map();
+  const resultado = [];
+  let mesclou = false;
+  for (const f of lista) {
+    if (!f || typeof f !== 'object') continue;
+    const doc = normalizarDocFornecedor(f.cnpj);
+    const chave = (doc.length === 11 || doc.length === 14) ? doc : null;
+    if (chave && grupos.has(chave)) {
+      mesclou = true;
+      const destino = grupos.get(chave);
+      if (!destino.nome && f.nome) destino.nome = f.nome;
+      if (!f._manual && destino._manual) destino._manual = false;
+      for (const it of (Array.isArray(f.itens) ? f.itens : [])) {
+        const num = String(it?.item ?? '').trim();
+        const desc = String(it?.descricao ?? '').trim();
+        const jaExiste = num && destino.itens.some((x) => String(x?.item ?? '').trim() === num && (!!desc || !!String(x?.descricao ?? '').trim()) && String(x?.descricao ?? '').trim() === desc);
+        if (!jaExiste) destino.itens.push(it);
+      }
+    } else {
+      const copia = { ...f, itens: Array.isArray(f.itens) ? [...f.itens] : [] };
+      if (chave) grupos.set(chave, copia);
+      resultado.push(copia);
+    }
+  }
+  return { lista: resultado, mesclou };
+}
 function carregarRascunho(t) {
   const salvo = ls.get(`reqemp.v1.${t}`);
   const base = estadoInicial(t);
@@ -87,6 +126,17 @@ function carregarRascunho(t) {
       r.fontes = [r.fonte || { nc: '', emitente: '', ug: '', celula: '', nd_destino: '', nc_detalhamento: '' }];
     }
     r.fonte = r.fontes[0];
+    if (Array.isArray(r.fornecedores)) {
+      r.fornecedores = consolidarFornecedores(r.fornecedores).lista;
+      r.fornecedores.forEach((f) => {
+        (f.itens || []).forEach((it) => {
+          if (it._ata && it.descricao && it.descricao.length > 203) {
+            if (!it._descCompleta) it._descCompleta = it.descricao;
+            it.descricao = resumirDescricao(it.descricao, 200);
+          }
+        });
+      });
+    }
   }
   return r;
 }
@@ -186,7 +236,20 @@ function fmtCentavos(c) {
   const inteiro = (v / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${neg ? '-' : ''}R$ ${inteiro},${(v % 100n).toString().padStart(2, '0')}`;
 }
-const brlNum = (x) => (x == null || x === '' ? '—' : Number(x).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(' ', ' '));
+function numDeValor(x) {
+  if (x == null || x === '') return null;
+  if (typeof x === 'number') return Number.isFinite(x) ? x : null;
+  const s = String(x).replace(/R\$|\u00a0|\s/g, '').trim();
+  if (!s) return null;
+  if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s);
+  const normStr = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
+  const n = Number(normStr);
+  return Number.isFinite(n) ? n : null;
+}
+const brlNum = (x) => {
+  const n = numDeValor(x);
+  return n == null ? '—' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(' ', ' ');
+};
 const fmtData = (iso) => esc(iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso || '—');
 
 function strParaNumero(s) {
@@ -2085,7 +2148,7 @@ function renderFornecedores() {
         ${campo({ rotulo: 'Item', bind: `${b}.item`, mascara: 'uasg', readonly: !!it._ata })}
         ${campo({ rotulo: 'SI (subitem)', bind: `${b}.si`, mascara: 'si', placeholder: '39' })}
         ${it._ata ? '' : campo({ rotulo: 'CATMAT/CATSER (opcional)', bind: `${b}.catmat`, mascara: 'catalogo', placeholder: '123456', extra: 'inputmode="numeric"', ajuda: 'Ajuda a sugerir a classe do PCA.' })}
-        <div class="campo desc" data-campo="${b}.descricao" style="grid-column:1/-1"><label>Descrição ${it._ata ? '(idêntica à da ata)' : ''}</label><textarea data-bind="${b}.descricao" ${trava}>${esc(it.descricao)}</textarea><span class="msg"></span></div>
+        <div class="campo desc" data-campo="${b}.descricao" style="grid-column:1/-1"><label>Descrição ${it._ata ? '(resumo da ata — até 200 caracteres)' : ''}</label><textarea data-bind="${b}.descricao" ${trava}>${esc(it.descricao)}</textarea>${it._ata ? '' : '<span class="ajuda">Não é necessário colar a descrição completa: o documento exibe os primeiros 200 caracteres e "...".</span>'}<span class="msg"></span></div>
         <div class="sugestoes" data-sug="${fi}.${ii}" style="grid-column:1/-1"></div>
         <div class="linha-valores">
           ${campo({ rotulo: 'UND', bind: `${b}.und`, opcoes: cat.unidades_medida.map((u) => ({ v: u, t: u })) })}
@@ -2100,20 +2163,41 @@ function renderFornecedores() {
           <div class="campo"><span class="rotulo" aria-hidden="true">&nbsp;</span><button type="button" class="btn-leve btn-perigo" data-rm-item="${fi}.${ii}">Remover item</button></div>
         </div></div>`;
     });
+    h += `<div class="acoes-forn"><button type="button" class="btn-secundario btn-add-item-forn" data-add-item-forn="${fi}">➕ ${doPregao && !f._manual ? 'Adicionar item manual neste fornecedor' : 'Adicionar item neste fornecedor'}</button></div>`;
     h += `<div class="rodape-forn">Total do fornecedor: ${fmtCentavos(total)}</div></div>`;
   });
   const total = st.fornecedores.reduce((a, f) => a + f.itens.reduce((b, it) => { const c = mulCentavos(parseDec(it.qtde), parseDec(it.valor_unit)); return c == null ? b : b + c; }, 0n), 0n);
   h += `<div class="linha-botoes">`;
   if (doPregao) h += `<button type="button" class="btn-primario" id="btn-add-ata">Adicionar itens da ata…</button>`;
-  h += `<button type="button" id="btn-add-manual">${doPregao ? 'Adicionar item manualmente' : 'Adicionar fornecedor e item'}</button></div>`;
+  h += `<button type="button" id="btn-add-manual">${doPregao ? 'Adicionar outro fornecedor / item manual' : 'Adicionar fornecedor e item'}</button></div>`;
   if (st.fornecedores.length) h += `<p style="margin-top:10px" id="total-geral-itens"><strong>Total geral: ${fmtCentavos(total)}</strong></p>`;
   el.innerHTML = h;
   sincronizarCampos(el);
   $('#btn-add-ata')?.addEventListener('click', abrirItensPregao);
   $('#btn-add-manual')?.addEventListener('click', () => {
-    st.fornecedores.push({ cnpj: '', nome: '', _manual: true, itens: [{ item: '', si: '', descricao: '', und: 'Und', qtde: '', valor_unit: '' }] });
+    const undPadrao = st.objeto === 'SERVICO' ? 'SV' : 'Und';
+    const proxItem = doPregao ? '' : '1';
+    st.fornecedores.push({ cnpj: '', nome: '', _manual: true, itens: [{ item: proxItem, si: '', descricao: '', und: undPadrao, qtde: '', valor_unit: '' }] });
     renderFornecedores(); agendar();
   });
+  $$('[data-add-item-forn]', el).forEach((b) => b.addEventListener('click', () => {
+    const fi = Number(b.dataset.addItemForn);
+    const f = st.fornecedores[fi];
+    if (!f) return;
+    let proxItem = '';
+    if (!doPregao) {
+      const nums = f.itens.map((x) => Number.parseInt(String(x.item || '').trim(), 10)).filter((n) => Number.isFinite(n) && n > 0);
+      proxItem = String((nums.length ? Math.max(...nums) : f.itens.length) + 1);
+    }
+    const undPadrao = st.objeto === 'SERVICO' ? 'SV' : 'Und';
+    f.itens.push({ item: proxItem, si: '', descricao: '', und: undPadrao, qtde: '', valor_unit: '' });
+    const novoIdx = f.itens.length - 1;
+    renderFornecedores();
+    salvarRascunho();
+    agendar();
+    const campoAlvo = $(`[data-bind="fornecedores[${fi}].itens[${novoIdx}].${doPregao ? 'item' : 'descricao'}"]`) || $(`[data-bind="fornecedores[${fi}].itens[${novoIdx}].item"]`);
+    campoAlvo?.focus();
+  }));
   $$('[data-rm-forn]', el).forEach((b) => b.addEventListener('click', () => { st.fornecedores.splice(+b.dataset.rmForn, 1); renderFornecedores(); agendar(true); }));
   $$('[data-rm-item]', el).forEach((b) => b.addEventListener('click', () => {
     const [fi, ii] = b.dataset.rmItem.split('.').map(Number);
@@ -2131,18 +2215,19 @@ async function carregarSugestoes() {
   for (let fi = 0; fi < st.fornecedores.length; fi++) {
     for (let ii = 0; ii < st.fornecedores[fi].itens.length; ii++) {
       const it = st.fornecedores[fi].itens[ii];
+      const descClass = it._descCompleta || it.descricao;
       const alvo = $(`[data-sug="${fi}.${ii}"]`);
-      if (!alvo || !it.descricao || it.descricao.length < 6) continue;
+      if (!alvo || !descClass || descClass.length < 6) continue;
       if (!nd) { alvo.innerHTML = '<span class="ajuda">Informe a NC (e, se for ND 00, a ND de destino) para sugerir o subitem.</span>'; continue; }
       
       let todasSugestoes = [];
       const listaNDs = nds.length ? nds : [nd];
       for (const ndAtual of listaNDs) {
-        const chave = `${ndAtual}|${st.objeto}|${it.descricao}`;
+        const chave = `${ndAtual}|${st.objeto}|${descClass}`;
         let r = cacheSugestao.get(chave);
         if (!r) {
           try {
-            r = await post('/api/classificar', { descricao: it.descricao, nd: ndAtual, objeto: st.objeto || null });
+            r = await post('/api/classificar', { descricao: descClass, nd: ndAtual, objeto: st.objeto || null });
             cacheSugestao.set(chave, r);
           } catch { continue; }
         }
@@ -2170,7 +2255,10 @@ async function abrirItensPregao() {
   if (!p) { p = await api(`/api/pregao?id=${encodeURIComponent(id)}`); cachePregao.set(id, p); }
   const corpo = $('#dlg-itens-corpo');
   const sel = new Set(); // nº dos itens marcados (persiste enquanto o filtro muda)
-  const jaAdicionado = (i) => st.fornecedores.some((f) => f.cnpj === i.fornecedor_cnpj && f.itens.some((x) => String(x.item) === String(i.item)));
+  const jaAdicionado = (i) => {
+    const cnpjItem = normalizarDocFornecedor(i.fornecedor_cnpj);
+    return st.fornecedores.some((f) => normalizarDocFornecedor(f.cnpj) === cnpjItem && f.itens.some((x) => String(x.item) === String(i.item)));
+  };
   const motivoBloqueio = (i) => (!i.fornecedor_cnpj ? 'sem fornecedor na base' : jaAdicionado(i) ? 'já adicionado' : '');
   corpo.innerHTML = `<div class="campo"><label for="filtro-itens">Filtrar itens (descrição, fornecedor, nº)</label><input id="filtro-itens" type="search"></div>
     <p class="ajuda" id="info-itens" aria-live="polite" style="margin-top:8px"></p>
@@ -2197,7 +2285,7 @@ async function abrirItensPregao() {
     $('#tb-itens').innerHTML = visiveis.map((i) => {
       const bloq = motivoBloqueio(i);
       return `<tr${bloq ? ' class="bloqueado"' : ''}><td class="col-sel"><input type="checkbox" data-sel-item="${esc(i.item)}" aria-label="Marcar o item ${esc(i.item)}" ${sel.has(String(i.item)) ? 'checked' : ''} ${bloq ? 'disabled' : ''}></td>
-        <td>${esc(i.item)}</td><td>${esc(i.descricao.slice(0, 180))}${bloq ? `<br><small class="bloq">${esc(bloq)}</small>` : ''}</td><td>${esc(i.fornecedor_nome || '—')}<br><small>${esc(i.fornecedor_cnpj || '')}</small></td>
+        <td>${esc(i.item)}</td><td title="${esc(i.descricao)}">${esc(resumirDescricao(i.descricao, 200))}${bloq ? `<br><small class="bloq">${esc(bloq)}</small>` : ''}</td><td>${esc(i.fornecedor_nome || '—')}<br><small>${esc(i.fornecedor_cnpj || '')}</small></td>
         <td class="num">${i.valor_unitario != null ? brlNum(i.valor_unitario) : '—'}</td><td class="num">${esc(i.qtd_saldo ?? '—')}</td><td>${esc(i.status || '')}<br><small>${fmtData(i.vigencia_fim)}</small></td></tr>`;
     }).join('') || '<tr><td colspan="7">Nenhum item.</td></tr>';
     atualizarBarra();
@@ -2226,11 +2314,28 @@ function adicionarItensAta(itens) {
   let novos = 0; let repetidos = 0; let semForn = 0;
   for (const i of itens) {
     if (!i.fornecedor_cnpj) { semForn++; continue; }
-    let f = st.fornecedores.find((x) => x.cnpj === i.fornecedor_cnpj);
-    if (!f) { f = { cnpj: i.fornecedor_cnpj, nome: i.fornecedor_nome || '', itens: [] }; st.fornecedores.push(f); }
+    const docItem = normalizarDocFornecedor(i.fornecedor_cnpj);
+    let f = st.fornecedores.find((x) => (docItem && normalizarDocFornecedor(x.cnpj) === docItem) || x.cnpj === i.fornecedor_cnpj);
+    if (!f) {
+      f = { cnpj: i.fornecedor_cnpj, nome: i.fornecedor_nome || '', itens: [] };
+      st.fornecedores.push(f);
+    } else if (!f.nome && i.fornecedor_nome) {
+      f.nome = i.fornecedor_nome;
+    }
     if (f.itens.some((x) => String(x.item) === String(i.item))) { repetidos++; continue; }
     const sub = (i.nd_sugerida || '').replace(/\D/g, '').slice(6, 8);
-    f.itens.push({ item: String(i.item), si: sub, descricao: i.descricao, und: 'Und', qtde: '', valor_unit: String(i.valor_unitario ?? '').replace('.', ','), _ata: true, _desconto: i.valor_unitario === '1', _saldo: i.qtd_saldo });
+    f.itens.push({
+      item: String(i.item),
+      si: sub,
+      descricao: resumirDescricao(i.descricao, 200),
+      _descCompleta: i.descricao,
+      und: 'Und',
+      qtde: '',
+      valor_unit: String(i.valor_unitario ?? '').replace('.', ','),
+      _ata: true,
+      _desconto: i.valor_unitario === '1',
+      _saldo: i.qtd_saldo,
+    });
     novos++;
   }
   st.fornecedores = st.fornecedores.filter((f) => f.itens.length);
@@ -2452,7 +2557,7 @@ function renderNE() {
       const idx = st.itens.findIndex((x) => x.seq === i.seq);
       const c = idx >= 0 ? centavosDe(i, st.itens[idx]) : null;
       return `<tr><td><input type="checkbox" data-ref-seq="${i.seq}" aria-label="Reforçar o item ${i.seq}" ${idx >= 0 ? 'checked' : ''}></td>
-        <td>${esc(i.item_compra ?? i.seq)}</td><td>${esc(i.subelemento || '')}</td><td>${esc(i.descricao.slice(0, 160))}</td>
+        <td>${esc(i.item_compra ?? i.seq)}</td><td>${esc(i.subelemento || '')}</td><td title="${esc(i.descricao)}">${esc(resumirDescricao(i.descricao, 200))}</td>
         <td class="num">${esc(i.quantidade_atual)}</td><td class="num">${esc(i.valor_unitario)}</td><td class="num">${brlNum(i.valor_liquido)}</td>
         <td>${idx >= 0 ? `<select data-bind="itens[${idx}].und" aria-label="Unidade de fornecimento do item ${i.seq}">${undOpcoes}</select>` : '—'}</td>
         <td>${idx >= 0 ? `<div class="campo" data-campo="itens[${idx}].qtde"><input type="text" inputmode="decimal" data-bind="itens[${idx}].qtde" data-mask="numero" placeholder="Qtd." aria-label="Quantidade a reforçar do item ${i.seq}"><span class="msg"></span></div>` : '—'}</td>
@@ -2586,7 +2691,7 @@ function renderEmpenhos() {
                       <td><input type="checkbox" data-anu-item-seq="${it.seq}" data-ei="${i}" aria-label="Anular item ${it.seq}" ${marcado ? 'checked' : ''}></td>
                       <td>${esc(it.item_compra || it.seq)}</td>
                       <td>${esc(it.subelemento || '')}</td>
-                      <td>${esc(it.descricao.slice(0, 140))}</td>
+                      <td title="${esc(it.descricao)}">${esc(resumirDescricao(it.descricao, 200))}</td>
                       <td class="num">${esc(it.quantidade_atual)}</td>
                       <td class="num">${it.valor_unitario ? brlNum(it.valor_unitario) : '—'}</td>
                       <td class="num"><strong>${brlNum(it.valor_liquido)}</strong></td>
@@ -2622,7 +2727,7 @@ function renderEmpenhos() {
                     <tr>
                       <td>${esc(it.item_compra || it.seq)}</td>
                       <td>${esc(it.subelemento || '')}</td>
-                      <td>${esc(it.descricao.slice(0, 160))}</td>
+                      <td title="${esc(it.descricao)}">${esc(resumirDescricao(it.descricao, 200))}</td>
                       <td class="num">${esc(it.quantidade_atual)}</td>
                       <td class="num">${it.valor_unitario ? brlNum(it.valor_unitario) : '—'}</td>
                       <td class="num"><strong>${brlNum(it.valor_liquido)}</strong></td>
@@ -3670,20 +3775,29 @@ function registrarTramitacaoAoGerar(docResult, dadosForm) {
 
   // Itens formatados
   const itens = [];
+  let somaCentavos = 0n;
   (dadosForm?.fornecedores || []).forEach((f) => {
     (f.itens || []).forEach((it) => {
+      const cUnit = parseDec(it.valor_unit);
+      const cTot = it.valor_total ? parseDec(it.valor_total) : null;
+      const totCent = cTot != null ? mulCentavos(cTot, parseDec('1')) : mulCentavos(parseDec(it.qtde), cUnit);
+      if (totCent != null) somaCentavos += totCent;
+      const vuNum = numDeValor(it.valor_unit);
+      const vtStr = totCent != null ? (Number(totCent) / 100).toFixed(2) : (it.valor_total || it.valor_unit || '0');
       itens.push({
         item: it.item || '1',
         descricao: it.descricao || 'Item requisitado',
         si: it.si || '30',
         und: it.und || 'Und',
         qtde: it.qtde || '1',
-        valor_unit: it.valor_unit || '0',
-        valor_total: it.valor_total || it.valor_unit || '0'
+        valor_unit: vuNum != null ? vuNum.toFixed(2) : (it.valor_unit || '0'),
+        valor_total: vtStr
       });
     });
   });
 
+  const totalResumo = ultimo[tipo]?.resumo?.total ?? ultimo[tipo]?.resumo?.total_fmt;
+  const totalNum = numDeValor(dadosForm?.total) ?? numDeValor(totalResumo) ?? (somaCentavos > 0n ? Number(somaCentavos) / 100 : 0);
   const proto = `#REQ-2026-${String(id).padStart(4, '0')}`;
 
   mapa[chave] = {
@@ -3693,7 +3807,7 @@ function registrarTramitacaoAoGerar(docResult, dadosForm) {
     nup: cab.nup || 'NUP sem número',
     tipo: tipo.toUpperCase(),
     criado_em: dataHora,
-    total: dadosForm?.total || (ultimo[tipo]?.resumo?.total_fmt) || '0',
+    total: totalNum.toFixed(2),
     pdf: docResult.completo || docResult.documento || null,
     status: 'ENVIADA',
     solicitante: {
@@ -3751,14 +3865,29 @@ function aoAlterar(ev) {
   const v = lerCampo(el);
   set(st, caminho, el.tagName === 'SELECT' && /celula$/.test(caminho) ? (v === '' ? '' : Number(v)) : v);
   tocados.add(caminho);
-  gatilhos(caminho, el);
+  gatilhos(caminho, el, ev.type);
   salvarRascunho();
   if (tipo === 'requisicao') atualizarStepperVisual();
   agendar(ev.type === 'change');
 }
-function gatilhos(caminho, el) {
+function gatilhos(caminho, el, evType = 'change') {
   const st = estados[tipo];
   if (tipo === 'requisicao') {
+    const mFornDados = caminho.match(/^fornecedores\[(\d+)\]\.(cnpj|nome)$/);
+    if (mFornDados) {
+      const fi = Number(mFornDados[1]);
+      const fornObj = st.fornecedores?.[fi];
+      const hdr = $(`.forn[data-fi="${fi}"] > header strong`);
+      if (hdr && fornObj) hdr.textContent = `${fornObj.cnpj || 'Fornecedor'} — ${fornObj.nome || ''}`;
+      if (mFornDados[2] === 'cnpj' && evType === 'change') {
+        const res = consolidarFornecedores(st.fornecedores);
+        if (res.mesclou) {
+          st.fornecedores = res.lista;
+          renderFornecedores();
+          toast('Mesma empresa identificada: itens agrupados em um único bloco.');
+        }
+      }
+    }
     if (caminho === 'modalidade') {
       st.fornecedores = [];
       st.licitacao = { ...st.licitacao, pregao_id: null, manual: null, numero: '', fundamento_dispensa: '', fundamento_inexigibilidade: '', fundamento_detalhe: '', objeto: '', processo_origem: '' };
@@ -3950,6 +4079,7 @@ function payload() {
   };
   const p = limpa(st);
   if (tipo === 'requisicao') {
+    p.fornecedores = consolidarFornecedores(p.fornecedores).lista;
     const lic = p.licitacao;
     if (lic.manual) lic.pregao_id = null; else lic.manual = null;
     if (p.modalidade === 'DISPENSA' || p.modalidade === 'INEXIGIBILIDADE') { lic.pregao_id = null; lic.manual = null; }
@@ -4474,6 +4604,7 @@ async function iniciar() {
     if (!confirm(`Deseja realmente limpar todos os campos d${nomeAba} e recomeçar do zero? Todos os dados não salvos deste formulário serão apagados.`)) {
       return;
     }
+    ls.del(`reqemp.v1.${tipo}`);
     ls.del(`reqemp.rascunho.${tipo}`);
     estados[tipo] = estadoInicial(tipo);
     tocados.clear();
@@ -4491,3 +4622,10 @@ iniciar();
 window.addEventListener('resize', () => {
   if (tipo === 'requisicao') ligarRedimensionamentoStepper();
 }, { passive: true });
+
+window.addEventListener('pagehide', () => {
+  salvarRascunho();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') salvarRascunho();
+});

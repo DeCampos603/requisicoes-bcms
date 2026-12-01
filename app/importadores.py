@@ -14,9 +14,11 @@ Uso:  py -3 -m app.importadores todos
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -184,42 +186,106 @@ def _conciliar_planilha_empenhos(nes: dict[str, dict], progresso: Progresso = pr
     return novas_sem_pdf
 
 
+_NE_SIAFI_RE = re.compile(r"^NE_(\d{6})_(202\dNE\d{6})_v(\d+)_([^_]+)_(\d{14})(?:_\d+)?\.pdf$", re.IGNORECASE)
+_NC_SIAFI_RE = re.compile(r"^NC_(\d{6})_(202\dNC\d{6})_v(\d+)_(\d{14})(?:_\d+)?\.pdf$", re.IGNORECASE)
+
+
+def _limpar_snapshots_antigos(
+    destino_local: Path,
+    pattern: re.Pattern[str],
+    chave_grupo: tuple[str, str],
+    vencedor: str,
+) -> None:
+    """Remove cópias locais de snapshots anteriores da mesma chave SIAFI para enxugar dados/."""
+    for arq in destino_local.glob("*.pdf"):
+        if arq.name == vencedor:
+            continue
+        m = pattern.match(arq.name)
+        if m and (m.group(1), m.group(2)) == chave_grupo:
+            try:
+                arq.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _sincronizar_copia_local(pdf: Path, destino_local: Path) -> None:
+    copia_local = destino_local / pdf.name
+    if pdf.parent != destino_local and not copia_local.is_file():
+        try:
+            shutil.copy2(pdf, copia_local)
+        except Exception:
+            pass
+
+
+def _coletar_candidatos_pdf(
+    pastas: list[Path] | tuple[Path, ...],
+    destino_local: Path,
+    pattern: re.Pattern[str],
+) -> tuple[dict[tuple[str, str], list[tuple[int, str, int, Path]]], list[Path]]:
+    """Agrupa PDFs SIAFI por (ug/emitente, chave) ordenados do mais recente ao mais antigo."""
+    grupos: dict[tuple[str, str], list[tuple[int, str, int, Path]]] = defaultdict(list)
+    avulsos: list[Path] = []
+    nomes_vistos: set[str] = set()
+    for pasta in dict.fromkeys(pastas):
+        if not pasta.is_dir():
+            continue
+        for pdf in sorted(pasta.glob("*.pdf")):
+            if pdf.name in nomes_vistos:
+                continue
+            nomes_vistos.add(pdf.name)
+            m = pattern.match(pdf.name)
+            if m:
+                chave_grupo = (m.group(1), m.group(2))
+                versao_int = int(m.group(3))
+                ts = m.groups()[-1]
+                prioridade_oficial = 1 if pasta != destino_local else 0
+                grupos[chave_grupo].append((versao_int, ts, prioridade_oficial, pdf))
+            else:
+                avulsos.append(pdf)
+    for lista in grupos.values():
+        lista.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    return grupos, avulsos
+
+
+def _processar_pdf_ne(pdf: Path, ug: str, nes: dict[str, dict], falhas: list[dict]) -> bool:
+    try:
+        ne = ler_ne(pdf)
+    except Exception as e:  # PDF corrompido não derruba a importação
+        falhas.append({"arquivo": pdf.name, "erro": str(e)})
+        return False
+    if not ne.get("chave"):
+        falhas.append({"arquivo": pdf.name, "erro": "NE sem número identificável"})
+        return False
+    ne["ug_pasta"] = ug
+    ne["caminho"] = str(pdf)
+    completar_registro(ne)
+    chave = f"{ug}:{ne['chave']}"
+    antiga = nes.get(chave)
+    # se a mesma NE existe mais de uma vez, vale a versão numericamente maior
+    if antiga is None or _versao(ne) >= _versao(antiga):
+        nes[chave] = ne
+    return True
+
+
 def importar_nes(progresso: Progresso = print) -> dict:
     todas_pastas = [p for pastas in _pastas_ne().values() for p in pastas if p.is_dir()]
     if not todas_pastas:
         raise FileNotFoundError("Pastas de empenhos (NE) não encontradas em EMPENHOS nem em dados/ne.")
     nes: dict[str, dict] = {}
     falhas: list[dict] = []
-    import shutil
     for ug, pastas in _pastas_ne().items():
         destino_local = config.DADOS_NE_DIRS[ug]
         destino_local.mkdir(parents=True, exist_ok=True)
-        for pasta in dict.fromkeys(pastas):  # sem repetir quando o upload grava na pasta oficial
-            if not pasta.is_dir():
-                continue
-            for pdf in sorted(pasta.glob("*.pdf")):
-                copia_local = destino_local / pdf.name
-                if pasta != destino_local and not copia_local.is_file():
-                    try:
-                        shutil.copy2(pdf, copia_local)
-                    except Exception:
-                        pass
-                try:
-                    ne = ler_ne(pdf)
-                except Exception as e:  # PDF corrompido não derruba a importação
-                    falhas.append({"arquivo": pdf.name, "erro": str(e)})
-                    continue
-                if not ne.get("chave"):
-                    falhas.append({"arquivo": pdf.name, "erro": "NE sem número identificável"})
-                    continue
-                ne["ug_pasta"] = ug
-                ne["caminho"] = str(pdf)
-                completar_registro(ne)
-                chave = f"{ug}:{ne['chave']}"
-                antiga = nes.get(chave)
-                # se a mesma NE existe mais de uma vez, vale a versão numericamente maior
-                if antiga is None or _versao(ne) >= _versao(antiga):
-                    nes[chave] = ne
+        grupos, avulsos = _coletar_candidatos_pdf(pastas, destino_local, _NE_SIAFI_RE)
+        for chave_grupo, candidatos in grupos.items():
+            for _, _, _, pdf in candidatos:
+                if _processar_pdf_ne(pdf, ug, nes, falhas):
+                    _sincronizar_copia_local(pdf, destino_local)
+                    _limpar_snapshots_antigos(destino_local, _NE_SIAFI_RE, chave_grupo, pdf.name)
+                    break
+        for pdf in avulsos:
+            _sincronizar_copia_local(pdf, destino_local)
+            _processar_pdf_ne(pdf, ug, nes, falhas)
         progresso(f"  NE {ug}: {sum(1 for k in nes if k.startswith(ug + ':'))} lidas")
     saida = {"gerado_em": _agora(), "total": len(nes), "falhas": falhas, "nes": nes}
     _conciliar_planilha_empenhos(nes, progresso=progresso)
@@ -229,6 +295,34 @@ def importar_nes(progresso: Progresso = print) -> dict:
 
 
 # ----------------------------------------------------------------------------- NC
+def _processar_pdf_nc(
+    pdf: Path,
+    ug: str,
+    ncs: dict[str, dict],
+    uasgs: dict[str, str],
+    falhas: list[dict],
+) -> bool:
+    try:
+        nc = ler_nc(pdf)
+    except Exception as e:
+        falhas.append({"arquivo": pdf.name, "erro": str(e)})
+        return False
+    if not nc.get("chave") or not nc.get("ug_emitente"):
+        falhas.append({"arquivo": pdf.name, "erro": "NC sem número ou emitente identificável"})
+        return False
+    nc["ug_pasta"] = ug
+    nc["caminho"] = str(pdf)
+    if nc.get("nome_emitente"):
+        uasgs[nc["ug_emitente"]] = nc["nome_emitente"]
+    for it in nc["itens"]:
+        uasgs.setdefault(it["ug_favorecida"], it["nome_favorecida"])
+    chave = f"{nc['ug_emitente']}:{nc['chave']}"
+    antiga = ncs.get(chave)
+    if antiga is None or _versao(nc) >= _versao(antiga):
+        ncs[chave] = nc
+    return True
+
+
 def importar_ncs(progresso: Progresso = print) -> dict:
     todas_pastas = [
         p for ug in config.NC_DIRS for p in (
@@ -244,7 +338,6 @@ def importar_ncs(progresso: Progresso = print) -> dict:
     ncs: dict[str, dict] = {}
     falhas: list[dict] = []
     uasgs: dict[str, str] = {}
-    import shutil
     for ug in config.NC_DIRS:
         destino_local = config.DADOS_NC_DIRS[ug]
         destino_local.mkdir(parents=True, exist_ok=True)
@@ -255,34 +348,16 @@ def importar_ncs(progresso: Progresso = print) -> dict:
             config.REPO / "Acervo-Empenhos-BCMS-2026" / "Notas de Crédito" / ug,
             config.REPO / "EMPENHOS" / "Notas de Crédito" / ug,
         )
-        for pasta in dict.fromkeys(pastas_varredura):
-            if not pasta.is_dir():
-                continue
-            for pdf in sorted(pasta.glob("*.pdf")):
-                copia_local = destino_local / pdf.name
-                if pasta != destino_local and not copia_local.is_file():
-                    try:
-                        shutil.copy2(pdf, copia_local)
-                    except Exception:
-                        pass
-                try:
-                    nc = ler_nc(pdf)
-                except Exception as e:
-                    falhas.append({"arquivo": pdf.name, "erro": str(e)})
-                    continue
-                if not nc.get("chave") or not nc.get("ug_emitente"):
-                    falhas.append({"arquivo": pdf.name, "erro": "NC sem número ou emitente identificável"})
-                    continue
-                nc["ug_pasta"] = ug
-                nc["caminho"] = str(pdf)
-                if nc.get("nome_emitente"):
-                    uasgs[nc["ug_emitente"]] = nc["nome_emitente"]
-                for it in nc["itens"]:
-                    uasgs.setdefault(it["ug_favorecida"], it["nome_favorecida"])
-                chave = f"{nc['ug_emitente']}:{nc['chave']}"
-                antiga = ncs.get(chave)
-                if antiga is None or _versao(nc) >= _versao(antiga):
-                    ncs[chave] = nc
+        grupos, avulsos = _coletar_candidatos_pdf(pastas_varredura, destino_local, _NC_SIAFI_RE)
+        for chave_grupo, candidatos in grupos.items():
+            for _, _, _, pdf in candidatos:
+                if _processar_pdf_nc(pdf, ug, ncs, uasgs, falhas):
+                    _sincronizar_copia_local(pdf, destino_local)
+                    _limpar_snapshots_antigos(destino_local, _NC_SIAFI_RE, chave_grupo, pdf.name)
+                    break
+        for pdf in avulsos:
+            _sincronizar_copia_local(pdf, destino_local)
+            _processar_pdf_nc(pdf, ug, ncs, uasgs, falhas)
         progresso(f"  NC {ug}: {sum(1 for v in ncs.values() if v['ug_pasta'] == ug)} lidas")
     _gravar("ncs.json", {"gerado_em": _agora(), "total": len(ncs), "falhas": falhas, "ncs": ncs})
     _mesclar_uasgs(uasgs, "nc")
@@ -297,19 +372,64 @@ def _bloco_js(texto: str, nome: str):
     return json.JSONDecoder().raw_decode(texto[m.end():])[0]
 
 
+def _normalizar_posicao_credito(texto: str | None, arquivo: Path) -> str | None:
+    if texto:
+        m = re.search(r"(\d{2}/\d{2}/\d{4})\s*(?:às\s*)?(\d{2}:\d{2})", texto)
+        if m:
+            return f"{m.group(1)} {m.group(2)}"
+    try:
+        return datetime.fromtimestamp(arquivo.stat().st_mtime).strftime("%d/%m/%Y %H:%M")
+    except Exception:
+        return None
+
+
+def _carregar_histdata_dashboard(caminho: Path) -> tuple[dict, str | None, Path]:
+    if caminho.suffix.lower() != ".json" and caminho.is_file():
+        html = caminho.read_text(encoding="utf-8")
+        try:
+            hist = _bloco_js(html, "HISTDATA")
+            m = re.search(r"atualizado em (\d{2}/\d{2}/\d{4}) às (\d{2}:\d{2})", html)
+            texto_pos = f"{m.group(1)} {m.group(2)}" if m else None
+            return hist, _normalizar_posicao_credito(texto_pos, caminho), caminho
+        except ValueError:
+            pass
+
+    candidatos_json = [
+        caminho if caminho.suffix.lower() == ".json" else None,
+        caminho.parent / "data" / "data.json",
+        caminho.parent.parent / "data" / "data.json",
+    ]
+    for arq_json in candidatos_json:
+        if arq_json and arq_json.is_file():
+            try:
+                dados_json = json.loads(arq_json.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            hist = dados_json.get("histdata")
+            if isinstance(hist, dict) and "items" in hist:
+                gerado_em = str((dados_json.get("metadata") or {}).get("gerado_em") or "")
+                return hist, _normalizar_posicao_credito(gerado_em, arq_json), arq_json
+
+    legacy = caminho.parent / "legacy_v1.html"
+    if legacy.is_file():
+        html_leg = legacy.read_text(encoding="utf-8")
+        hist = _bloco_js(html_leg, "HISTDATA")
+        m = re.search(r"atualizado em (\d{2}/\d{2}/\d{4}) às (\d{2}:\d{2})", html_leg)
+        texto_pos = f"{m.group(1)} {m.group(2)}" if m else None
+        return hist, _normalizar_posicao_credito(texto_pos, legacy), legacy
+
+    raise ValueError("Bloco HISTDATA não encontrado no HTML do dashboard (layout mudou?).")
+
+
 def importar_credito(progresso: Progresso = print) -> dict:
     caminho = config.CREDITO_HTML
-    if not caminho.is_file():
+    if (
+        not caminho.is_file()
+        and not (caminho.parent / "data" / "data.json").is_file()
+        and not (caminho.parent.parent / "data" / "data.json").is_file()
+    ):
         raise FileNotFoundError(f"Dashboard de crédito não encontrado: {caminho}")
-    html = caminho.read_text(encoding="utf-8")
-    hist = _bloco_js(html, "HISTDATA")
-    m = re.search(r"atualizado em (\d{2}/\d{2}/\d{4}) às (\d{2}:\d{2})", html)
-    posicao = f"{m.group(1)} {m.group(2)}" if m else None
-    if not posicao:
-        try:
-            posicao = datetime.fromtimestamp(caminho.stat().st_mtime).strftime("%d/%m/%Y %H:%M")
-        except Exception:
-            posicao = None
+    hist, posicao, origem = _carregar_histdata_dashboard(caminho)
     ncs: dict[str, dict] = {}
     for it in hist["items"]:
         if it["fav_cod"] not in ("160329", "167329"):
@@ -327,7 +447,7 @@ def importar_credito(progresso: Progresso = print) -> dict:
             "celulas": [{"ptres": c["acao"], "pi": c["pi"], "nd": c["nd"], "prov": c["prov"],
                          "emp": c["emp"], "cred": c["cred"]} for c in cel],
         }
-    _gravar("credito.json", {"posicao": posicao, "origem": str(caminho), "importado_em": _agora(),
+    _gravar("credito.json", {"posicao": posicao, "origem": str(origem), "importado_em": _agora(),
                              "total": len(ncs), "ncs": ncs})
     progresso(f"  Crédito: {len(ncs)} NC do BCMS (posição {posicao})")
     return {"ncs": len(ncs), "posicao": posicao}
@@ -478,14 +598,62 @@ def importar_catalogo_etapa(progresso: Progresso = print) -> dict:
     return pca.importar_catalogo(progresso)
 
 
+def sincronizar_consulta_acervo(progresso: Progresso = print, atualizar_ponte: bool = True) -> dict:
+    """Atualiza Acervo-Empenhos-BCMS-2026/banco_consulta_bcms.json e o mapa na ponte Apps Script."""
+    if os.environ.get("REQEMP_SYNC_CONSULTA") == "0":
+        return {"ignorado": True, "motivo": "desabilitado"}
+    if config.DADOS.resolve() != (config.PROJETO / "dados").resolve():
+        return {"ignorado": True, "motivo": "diretorio de dados alternativo"}
+    script = config.REPO / "Consulta-Acervo-BCMS" / "scripts" / "gerar_banco_consulta.py"
+    if not script.is_file() or not config.EMPENHOS_RAIZ.is_dir():
+        return {"ignorado": True, "motivo": "fora do workspace local"}
+
+    spec = importlib.util.spec_from_file_location("consulta_acervo_gerador", script)
+    if spec is None or spec.loader is None:
+        return {"ignorado": True, "motivo": "falha ao carregar gerador"}
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    saida_banco = config.EMPENHOS_RAIZ / "banco_consulta_bcms.json"
+    banco = mod.gerar_banco(
+        acervo_dir=config.EMPENHOS_RAIZ,
+        req_dados_dir=config.DADOS,
+        req_projeto_dir=config.PROJETO,
+        dash_json_path=config.REPO / "Dashboard-Credito-BCMS" / "data" / "data.json",
+        saida_path=saida_banco,
+    )
+    totais = banco["meta"]["totais"]
+    resumo = {
+        "nes": totais["qtd_nes"],
+        "ncs": totais["qtd_ncs"],
+        "nes_com_pdf": totais["qtd_nes_com_pdf"],
+        "ncs_com_pdf": totais["qtd_ncs_com_pdf"],
+        "saida": str(saida_banco),
+    }
+    msg = (
+        f"  Consulta Acervo: {totais['qtd_nes']} NEs, {totais['qtd_ncs']} NCs "
+        f"salvas em {saida_banco.name}"
+    )
+    if atualizar_ponte:
+        ponte = mod.notificar_ponte_apps_script()
+        resumo["ponte_drive"] = ponte
+        if ponte.get("ok"):
+            msg += f" | Ponte Drive: {ponte.get('arquivos_mapeados')} PDFs mapeados"
+        elif ponte.get("erro"):
+            msg += f" | Aviso ponte Drive: {ponte.get('erro')}"
+    progresso(msg)
+    return resumo
+
+
 ETAPAS = {"nes": importar_nes, "ncs": importar_ncs, "credito": importar_credito, "pregoes": importar_pregoes,
-          "pca": importar_pca_etapa, "catalogo": importar_catalogo_etapa}
+          "pca": importar_pca_etapa, "catalogo": importar_catalogo_etapa,
+          "consulta_acervo": sincronizar_consulta_acervo}
 
 
 def atualizar_tudo(progresso: Progresso = print, xlsx: Path | None = None) -> dict:
     resumo: dict = {}
     # pca e catalogo vêm da API pública (rede): a falha deles não impede o restante
-    for nome in ("ncs", "nes", "credito", "pregoes", "pca", "catalogo"):
+    for nome in ("ncs", "nes", "credito", "pregoes", "pca", "catalogo", "consulta_acervo"):
         t0 = time.time()
         progresso(f"[{nome}]")
         try:
@@ -511,6 +679,11 @@ def main(argv: list[str] | None = None) -> int:
         resumo = {"pregoes": importar_pregoes(xlsx)}
     else:
         resumo = {args.etapa: ETAPAS[args.etapa]()}
+        if args.etapa in ("nes", "ncs", "credito"):
+            try:
+                resumo["consulta_acervo"] = sincronizar_consulta_acervo()
+            except Exception as exc:
+                resumo["consulta_acervo"] = {"erro": f"{type(exc).__name__}: {exc}"}
     print(json.dumps(resumo, ensure_ascii=False, indent=1))
     return 1 if any("erro" in v for v in resumo.values()) else 0
 

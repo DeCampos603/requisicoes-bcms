@@ -547,6 +547,11 @@ def gerar_docx_documento(doc: dict, destino: Path, anexos: list[tuple[str, Path]
 
         for tab in tabelas:
             linhas = tab.get("linhas", [])
+            if tab.get("pregao"):  # requisição com vários pregões: título antes das empresas de cada um
+                p_preg = d.add_paragraph()
+                p_preg.paragraph_format.space_before = Pt(4)
+                p_preg.paragraph_format.space_after = Pt(3)
+                _aplicar_formatacao_paragrafo(p_preg, tab["pregao"], tamanho_pt=10.5, negrito_padrao=True)
             tbl = d.add_table(rows=len(linhas) + 3, cols=7)
             tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
             tbl.autofit = False

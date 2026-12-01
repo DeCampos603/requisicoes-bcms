@@ -354,18 +354,24 @@ def _anexos_do_documento(av: regras.Avaliacao, dados: dict | None = None) -> lis
             )
             for f in fontes_list:
                 if isinstance(f, dict) and f.get("nc"):
-                    arq_nc = anexos.localizar_anexo_nc(f)
-                    if arq_nc:
-                        rot = f"NC {f['nc']}"
-                        if (rot, arq_nc) not in saida:
-                            saida.append((rot, arq_nc))
+                    try:
+                        arq_nc = anexos.localizar_anexo_nc(f)
+                        if arq_nc:
+                            rot = f"NC {f['nc']}"
+                            if (rot, arq_nc) not in saida:
+                                saida.append((rot, arq_nc))
+                    except Exception as exc:
+                        log.warning("Falha ao localizar anexo da NC na requisição: %s", exc)
     if av.tipo == "REFORCO":
         ne_dict = n.get("ne") or d.get("empenho")
         if isinstance(ne_dict, dict) and (ne_dict.get("chave") or ne_dict.get("ne")):
-            arq_ne = anexos.localizar_anexo_ne(ne_dict)
-            if arq_ne:
-                rot_ne = f"NE {ne_dict.get('chave') or ne_dict.get('ne')}"
-                saida.append((rot_ne, arq_ne))
+            try:
+                arq_ne = anexos.localizar_anexo_ne(ne_dict)
+                if arq_ne:
+                    rot_ne = f"NE {ne_dict.get('chave') or ne_dict.get('ne')}"
+                    saida.append((rot_ne, arq_ne))
+            except Exception as exc:
+                log.warning("Falha ao localizar anexo da NE no reforço: %s", exc)
         fontes_ref = (
             n.get("fontes")
             or ([n["fonte"]] if n.get("fonte") else [])
@@ -374,20 +380,26 @@ def _anexos_do_documento(av: regras.Avaliacao, dados: dict | None = None) -> lis
         )
         for f in fontes_ref:
             if isinstance(f, dict) and f.get("nc"):
-                arq_nc = anexos.localizar_anexo_nc(f)
-                if arq_nc:
-                    rot_nc = f"NC {f['nc']}"
-                    if (rot_nc, arq_nc) not in saida:
-                        saida.append((rot_nc, arq_nc))
+                try:
+                    arq_nc = anexos.localizar_anexo_nc(f)
+                    if arq_nc:
+                        rot_nc = f"NC {f['nc']}"
+                        if (rot_nc, arq_nc) not in saida:
+                            saida.append((rot_nc, arq_nc))
+                except Exception as exc:
+                    log.warning("Falha ao localizar anexo da NC no reforço: %s", exc)
     if av.tipo == "ANULACAO":
         empenhos_list = n.get("empenhos") or d.get("empenhos") or []
         for r in empenhos_list:
             if isinstance(r, dict) and (r.get("chave") or r.get("ne")):
-                arq_ne = anexos.localizar_anexo_ne(r)
-                if arq_ne:
-                    rot_ne = f"NE {r.get('chave') or r.get('ne')}"
-                    if (rot_ne, arq_ne) not in saida:
-                        saida.append((rot_ne, arq_ne))
+                try:
+                    arq_ne = anexos.localizar_anexo_ne(r)
+                    if arq_ne:
+                        rot_ne = f"NE {r.get('chave') or r.get('ne')}"
+                        if (rot_ne, arq_ne) not in saida:
+                            saida.append((rot_ne, arq_ne))
+                except Exception as exc:
+                    log.warning("Falha ao localizar anexo da NE na anulação: %s", exc)
     return [(r, p) for r, p in saida if p and Path(p).is_file()]
 
 

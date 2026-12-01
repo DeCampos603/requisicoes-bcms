@@ -598,3 +598,21 @@ def test_razao_social_truncada_pelo_siafi_e_completada_pela_ata(repo):
     # nome de outro CNPJ ou que não é prefixo nunca é trocado
     _editar_json(repo, "nes.json", lambda d: d["nes"]["160329:2026NE000100"].update(favorecido_nome="OUTRA RAZAO SOCIAL QUALQUER COMERCIO LTDA XYZ"))
     assert regras.avaliar_reforco(payload_reforco()).norm["ne"]["favorecido_nome"].startswith("OUTRA RAZAO")
+
+
+def test_descricao_ata_resumida_em_200_caracteres_nao_gera_alerta(repo):
+    desc_ata = ("TUBO PLASTICO PVC RIGIDO SOLDAVEL PARA REDE HIDRAULICA PREDIAL COM ANEL DE VEDACAO " * 5).strip()
+    assert len(desc_ata) > 250
+    _editar_json(
+        repo,
+        "pregoes.json",
+        lambda d: d["pregoes"]["160329:90001/2026:GERENCIADORA"]["itens"][0].update(descricao=desc_ata),
+    )
+    p = payload_requisicao()
+    p["fornecedores"][0]["itens"][0]["descricao"] = f"{desc_ata[:200].rstrip()}..."
+    av = regras.avaliar_requisicao(p)
+    assert "DESCRICAO_DIVERGE_ATA" not in codigos(av)
+    assert av.erros == []
+    # Ainda alerta quando a descrição realmente diverge
+    p["fornecedores"][0]["itens"][0]["descricao"] = "OUTRA DESCRICAO COMPLETAMENTE DIFERENTE DA ATA"
+    assert "DESCRICAO_DIVERGE_ATA" in codigos(regras.avaliar_requisicao(p), "ALERTA")

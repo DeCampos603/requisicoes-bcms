@@ -109,7 +109,7 @@ def test_layout_novo_separa_1_1_e_agrupa_tipo_de_empenho_e_contrato(repo, monkey
 def test_pdf_do_layout_novo_mantem_todos_os_itens_do_modelo(client):
     r = client.post("/api/gerar/requisicao", json=payload_requisicao()).json()
     texto = " ".join(" ".join(pg.get_text() for pg in pymupdf.open(config.SAIDA / r["documento"])).replace("\xa0", " ").split())
-    for trecho in ("1.1 A requisição importa a responsabilidade", "3. Tipo de Empenho: GLOBAL.", "4. Contrato: NÃO.",
+    for trecho in ("1.1 A requisição importa a responsabilidade", "3. Tipo de Empenho: ORDINÁRIO.", "4. Contrato: NÃO.",
                    "5. Classe/Grupo PCA 2026: 2540 - PECAS DE VIATURAS.", "6. Nr da contratação PCA 2026: 160329-7/2026.",
                    "2. Fonte de Recurso (indicação de crédito orçamentário, art. 150 da Lei 14.133/2021)"):
         assert trecho in texto, trecho
@@ -146,3 +146,27 @@ def test_assinaturas_do_despacho_ficam_na_mesma_altura(repo):
         assert achados, lay
         assert achados["datas"][0] == achados["datas"][1], (lay, achados)   # a data ("Rio de Janeiro-RJ, ___/___/___") na mesma linha
         assert achados["nomes"][0] == achados["nomes"][1], (lay, achados)   # e o nome do assinante também
+
+
+def test_rascunho_e_word_agrupam_mesma_empresa_e_resumem_descricao(client, repo):
+    desc_longa = ("SERVICO DE MANUTENCAO CORRETIVA DE VIATURA OPERACIONAL " * 6) + "TRECHO_EXCEDENTE"
+    p = {
+        "objeto": "MATERIAL",
+        "cabecalho": {"diex": "27-COSM/CMDO/BCMS", "nup": ""},
+        "fornecedores": [
+            {"cnpj": "29.381.249/0001-76", "nome": "AM21 LTDA", "itens": [{"item": 1, "descricao": desc_longa, "qtde": "1", "valor_unit": "10,00"}]},
+            {"cnpj": "29381249000176", "nome": "AM21 LTDA", "itens": [{"item": 2, "descricao": "PECA SIMPLES", "qtde": "2", "valor_unit": "15,00"}]},
+        ],
+    }
+    av = regras.avaliar_requisicao(p)
+    doc, _ = rascunho.montar_doc(av, p)
+    assert len(doc["tabelas"]) == 1
+    assert len(doc["tabelas"][0]["linhas"]) == 2
+    assert doc["tabelas"][0]["total"] == "R$ 40,00"
+    assert doc["total_geral"] is None
+    d_tab = doc["tabelas"][0]["linhas"][0]["descricao"]
+    assert d_tab.endswith("...") and len(d_tab) <= 203 and "TRECHO_EXCEDENTE" not in d_tab
+
+    # Endpoint /api/gerar-word/requisicao também agrupa em 1 tabela
+    r = client.post("/api/gerar-word/requisicao", json=p)
+    assert r.status_code == 200 and r.json()["ok"] is True

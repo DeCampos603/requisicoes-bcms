@@ -178,3 +178,36 @@ def test_api_gerar_word_sempre_habilitado(client, repo):
     assert dados2["pendencias"] is False
 
 
+def test_localizar_anexo_nc_e_ne_inexistentes_nao_dispara_attribute_error():
+    """Garante resiliência absoluta quando o anexo não existe ou ambiente não tem a pasta do repositório."""
+    res_nc = anexos.localizar_anexo_nc({"nc": "2026NC999999", "ug": "160329"})
+    assert res_nc is None
+
+    res_ne = anexos.localizar_anexo_ne({"chave": "2026NE999999", "ug": "160329"})
+    assert res_ne is None
+
+
+def test_api_gerar_word_anulacao_resiliente(client, repo):
+    """Testa se o endpoint /api/gerar-word/anulacao não falha com erro 500."""
+    payload = {
+        "tipo": "anulacao",
+        "nup": "64619.003990/2026-08",
+        "empenhos": [{
+            "chave": "2026NE000277",
+            "ug": "160329",
+            "favorecido": "IDV BRASIL",
+            "valor_atual": "58.44",
+            "valor_anular": "58.44",
+            "tipo": "TOTAL",
+            "motivo": {"texto": "Saldo remanescente", "id": "SALDO_REMANESCENTE"}
+        }],
+        "motivo": {"texto": "Saldo remanescente", "id": "SALDO_REMANESCENTE"}
+    }
+    r = client.post("/api/gerar-word/anulacao", json=payload)
+    assert r.status_code == 200
+    dados = r.json()
+    assert dados["ok"] is True
+    assert dados["docx"].endswith(".docx")
+
+
+

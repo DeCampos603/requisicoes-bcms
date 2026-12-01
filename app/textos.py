@@ -9,6 +9,7 @@ Lei 4.320/1964, Decreto 93.872/1986, Decreto 11.462/2023) e na Portaria Minister
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from xml.sax.saxutils import escape as _esc
@@ -16,8 +17,22 @@ from xml.sax.saxutils import escape as _esc
 from . import config
 from .dinheiro import ZERO, brl, fmt_qtd, fmt_vu
 
+LIMITE_DESCRICAO_ITEM = 200
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 IG_1202 = "art. 13 e seu parágrafo único das IG 12-02 (Portaria nº 305-Min Ex, de 24 de maio de 1995)"
+
+
+def resumir_descricao(txt: object, limite: int = LIMITE_DESCRICAO_ITEM) -> str:
+    """Mantém no máximo os primeiros `limite` caracteres da descrição seguidos de '...'."""
+    s = re.sub(r"\s+", " ", str(txt if txt is not None else "")).strip()
+    if len(s) <= limite:
+        return s
+    if len(s) <= limite + 3 and (s.endswith("...") or s.endswith("…")):
+        return f"{s[:-1]}..." if s.endswith("…") else s
+    corte = s[:limite]
+    if limite != LIMITE_DESCRICAO_ITEM and " " in corte[-25:]:  # resumo mais curto que o padrão: não corta palavra ao meio
+        corte = corte[:corte.rstrip().rfind(" ")] if s[limite] != " " else corte
+    return f"{corte.rstrip(' ,;-')}..."
 
 
 def pendente(campo: str) -> str:
@@ -172,14 +187,45 @@ def _tabela_credito_dados_multi(fontes: list[dict], total: Decimal | None) -> di
     }
 
 
-def _tabela_itens(fornecedores: list[dict]) -> list[dict]:
+def _agrupar_fornecedores(fornecedores: list[dict]) -> list[dict]:
+    """Agrupa em um único bloco os itens da mesma empresa (CNPJ/CPF), preservando a ordem."""
+    grupos: list[dict] = []
+    por_chave: dict[str, dict] = {}
+    for idx, f in enumerate(fornecedores):
+        cnpj = str(f.get("cnpj") or "").strip()
+        nome = str(f.get("nome") or "").strip()
+        if cnpj and "[[PREENCHER:" not in cnpj:
+            doc = re.sub(r"[^0-9A-Za-z]", "", cnpj).upper()
+            chave = f"doc:{doc}" if len(doc) in (11, 14) else f"raw:{cnpj.upper()}"
+        else:
+            chave = f"idx:{idx}"
+        if chave in por_chave:
+            g = por_chave[chave]
+            if ("[[PREENCHER:" in g["nome"] or not g["nome"]) and nome and "[[PREENCHER:" not in nome:
+                g["nome"] = nome
+            g["itens"].extend(f.get("itens") or [])
+            if f.get("total") is not None:
+                g["total"] = (g["total"] if g["total"] is not None else ZERO) + f["total"]
+        else:
+            g = {
+                "cnpj": cnpj,
+                "nome": nome,
+                "itens": list(f.get("itens") or []),
+                "total": f.get("total"),
+            }
+            por_chave[chave] = g
+            grupos.append(g)
+    return grupos
+
+
+def _tabela_itens(fornecedores: list[dict], limite_descricao: int = LIMITE_DESCRICAO_ITEM) -> list[dict]:
     tabelas = []
-    for f in fornecedores:
+    for f in _agrupar_fornecedores(fornecedores):
         linhas = []
         for it in f["itens"]:
             linhas.append({
                 "item": f"{it['item']:02d}" if isinstance(it["item"], int) else str(it["item"] if it["item"] is not None else "—"),
-                "si": it["si"] or "—", "descricao": it["descricao"], "und": it["und"] or "—",
+                "si": it["si"] or "—", "descricao": resumir_descricao(it["descricao"], limite_descricao), "und": it["und"] or "—",
                 # na prévia, valor ainda não digitado aparece como "—" (o PDF final só sai com tudo preenchido)
                 "qtde": fmt_qtd(it["qtde"]) if it["qtde"] is not None else "—",
                 "valor_unit": fmt_vu(it["valor_unit"]) if it["valor_unit"] is not None else "—",
@@ -231,7 +277,18 @@ def montar_requisicao(norm: dict) -> dict:
     om = lic.get("nome_om") or ""
     ugg = lic["ugg"]
     pars: list[str] = []
-    if lic["modalidade"] == "CONTRATO":
+    blocos = norm.get("licitacoes") or []
+    if len(blocos) > 1:  # vários pregões na mesma requisição: cada um com o seu tipo de unidade, gerenciadora e OM
+        def _tipo_de(l: dict) -> str:
+            return next((t["frase"] for t in config.catalogos()["tipos_unidade"] if t["id"] == l["tipo_unidade"]), pendente("tipo de unidade"))
+        partes = [f"como {_b(_tipo_de(b['licitacao']))}, do {_frase_licitacao(b['licitacao'])}, da UASG {_b(b['licitacao']['ugg'])} – "
+                  f"{_b((b['licitacao'].get('nome_om') or '').upper())}" for b in blocos]
+        lista = "; ".join(partes[:-1]) + "; e " + partes[-1]
+        abertura = (
+            f"1. Nos termos do {IG_1202}, solicito autorização para {_b(obj_txt)}, {lista}, a fim de atender à necessidade de "
+            f"{_e(necessidade)} do Batalhão Central de Manutenção e Suprimento."
+        )
+    elif lic["modalidade"] == "CONTRATO":
         abertura = (
             f"1. Nos termos do {IG_1202}, solicito autorização para a emissão de Nota de Empenho para {_b(obj_txt)}, "
             f"em execução do {_frase_licitacao(lic)}, da UASG {_b(ugg)} – {_b(om)}, a fim de atender à necessidade de {_e(necessidade)} "
@@ -307,7 +364,8 @@ def montar_requisicao(norm: dict) -> dict:
     else:
         pars += [i_tipo, i_contrato, *i_pca]
 
-    n_itens = sum(len(x["itens"]) for x in norm["fornecedores"])
+    todos_forn = [x for b in blocos for x in b["fornecedores"]] if len(blocos) > 1 else norm["fornecedores"]
+    n_itens = sum(len(x["itens"]) for x in todos_forn)
     if norm["objeto"] not in ("MATERIAL", "SERVICO"):  # objeto ainda não escolhido (só na prévia)
         objeto_pl, verbo = f"do {pendente('objeto')} solicitado", f"{pendente('aquisição/contratação')}"
     else:
@@ -319,6 +377,17 @@ def montar_requisicao(norm: dict) -> dict:
     od = [f"1. Autorizo a {verbo} {objeto_pl}, conforme descrito;",
           "2. Determino a abertura do processo administrativo (IG 12-02, art. 13, parágrafo único) e que a requisição seja enviada à "
           "SALC desta UG, para que adote as providências cabíveis, de acordo com as normas em vigor;"]
+    lim_desc = norm.get("limite_descricao") or LIMITE_DESCRICAO_ITEM  # padrão 200; a requisição pode pedir resumo mais curto
+    if len(blocos) > 1:  # ordem pedida: pregão → empresas → pregão → empresas
+        tabelas = []
+        for b in blocos:
+            tabs_b = _tabela_itens(b["fornecedores"], lim_desc)
+            if tabs_b:
+                l_b = b["licitacao"]
+                tabs_b[0]["pregao"] = f"PREGÃO Nº {l_b['numero']} – UASG {l_b['ugg']} – {(l_b.get('nome_om') or '').upper()}"
+            tabelas += tabs_b
+    else:
+        tabelas = _tabela_itens(norm["fornecedores"], lim_desc)
     return {
         "tipo": "REQUISICAO",
         "identificacao": _identificacao(norm, "Requisitório", "Solicitação de empenho."),
@@ -328,8 +397,8 @@ def montar_requisicao(norm: dict) -> dict:
         "paragrafos": pars,
         "tabela_credito": tab_credito,
         "quadro": quadro,
-        "tabelas": _tabela_itens(norm["fornecedores"]),
-        "total_geral": brl(norm["total"]) if len(norm["fornecedores"]) > 1 else None,
+        "tabelas": tabelas,
+        "total_geral": brl(norm["total"]) if len(tabelas) > 1 else None,
         "assinatura": _assinatura(norm),
         "despacho": _despacho(fiscal, od),
         "rodape": f"DIEx Requisitório nº {norm['cabecalho']['diex']} – NUP: {norm['cabecalho']['nup']}",

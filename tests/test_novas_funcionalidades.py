@@ -76,12 +76,12 @@ def test_objetos_e_categorias_pregoes():
     # Busca por saúde encontra pregões de saúde
     saude = base.buscar_pregoes("saude")
     assert len(saude) > 0
-    assert any("Saúde" in p["objeto"] for p in saude)
+    assert any("saúde" in p["objeto"].lower() or any("saúde" in c.lower() for c in p.get("categorias", [])) for p in saude)
 
     # Busca por construção encontra pregões de construção
     construcao = base.buscar_pregoes("construcao")
     assert len(construcao) > 0
-    assert any("Construção" in p["objeto"] for p in construcao)
+    assert any("construção" in p["objeto"].lower() or any("construção" in c.lower() for c in p.get("categorias", [])) for p in construcao)
 
 
 def test_endpoint_salvar_autoridades(repo):

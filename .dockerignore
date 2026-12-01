@@ -9,8 +9,6 @@ tests/
 saida/*.pdf
 saida/*.docx
 anexos/*
-dados/nc/*
-dados/ne/*
 .env
 *.bat
 CLAUDE.md

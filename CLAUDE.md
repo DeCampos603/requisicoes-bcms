@@ -46,8 +46,12 @@ validando tudo contra as bases do repositório. Leia o [README](README.md) e a
 
 ```bat
 iniciar.bat                         :: servidor em http://127.0.0.1:8765
-py -3 -m app.importadores todos     :: reimporta NE, NC, crédito, pregões, PCA e classes do catálogo (API pública)
-py -3 -m pytest tests -q            :: 190 testes (os de PDF real são pulados sem o Drive)
+atualizar_dados.bat                 :: reimporta bases + sincroniza Consulta-Acervo-BCMS no Drive
+publicar_cloudrun.bat               :: atualiza tudo (inclusive Consulta-Acervo-BCMS no Drive) e publica no Cloud Run
+py -3 -m app.importadores todos     :: reimporta NE, NC, crédito, pregões, PCA, classes e banco de consulta no Drive
+py -3 -m pytest tests -q            :: testes unitários e de integração (os de PDF real são pulados sem o Drive)
 ```
+
+Nota: `app.importadores todos` (assim como `atualizar_dados.bat`, `publicar_cloudrun.bat`, o botão **Atualizar dados** e uploads locais de NE/NC) atualiza automaticamente `Acervo-Empenhos-BCMS-2026/banco_consulta_bcms.json` e o cache `drive_file_map.json` da ponte do `Consulta-Acervo-BCMS` no Google Drive.
 
 Python sempre com `py -3`, caminhos com `pathlib.Path`, UTF-8 explícito.

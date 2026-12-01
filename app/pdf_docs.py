@@ -297,8 +297,14 @@ def _tabela_itens(tab: dict, estilos: dict, largura: float, novo: bool = False) 
     dados = cab + corpo + total
     pesos = [780, 560, 3300, 720, 1250, 1500, 1650]
     k = largura / sum(pesos)
-    # splitInRow: uma descrição enorme (até 2500 caracteres, coluna estreita) pode ser mais alta que a página; sem isto o ReportLab aborta
-    t = Table(dados, colWidths=[w * k for w in pesos], repeatRows=2, splitInRow=1)
+    # Evita o bug do ReportLab em que splitInRow=1 + repeatRows>0 duplica o cabeçalho da empresa na mesma página
+    tem_celula_gigante = any(len(str(l.get("descricao") or "")) > 800 for l in tab["linhas"])
+    t = Table(
+        dados,
+        colWidths=[w * k for w in pesos],
+        repeatRows=0 if tem_celula_gigante else 2,
+        splitInRow=1 if tem_celula_gigante else 0,
+    )
     ult = len(dados) - 1
     t.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.75, GRADE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -316,7 +322,13 @@ def _tabela_anulacao(tab: dict, estilos: dict, largura: float) -> Table:
     for l in tab["linhas"]:
         dados.append([[Paragraph(f"<b>{_x(l['ne'])}</b>", estilos["cel"]), Paragraph(_x(l["detalhe"]), estilos["cel_peq"])], p(l["valor"], "cel")])
     dados.append([p("TOTAL DO FORNECEDOR", "cel_neg"), p(tab["total"], "cel_neg")])
-    t = Table(dados, colWidths=[largura * 0.64, largura * 0.36], repeatRows=2, splitInRow=1)
+    tem_celula_gigante = any(len(str(l.get("detalhe") or "")) > 800 for l in tab["linhas"])
+    t = Table(
+        dados,
+        colWidths=[largura * 0.64, largura * 0.36],
+        repeatRows=0 if tem_celula_gigante else 2,
+        splitInRow=1 if tem_celula_gigante else 0,
+    )
     t.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.75, GRADE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("SPAN", (0, 0), (-1, 0)),
         ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
@@ -588,15 +600,28 @@ def gerar_pdf_documento(doc: dict, destino: Path | io.BytesIO, rascunho: bool = 
     # Padronização: A tabela fica sempre na segunda página, com a assinatura do requisitante
     if doc.get("tabelas"):
         fl.append(PageBreak())
-        for tab in doc["tabelas"]:
-            fl.append(_tabela_anulacao(tab, estilos, largura_util) if doc["tipo"] == "ANULACAO" else _tabela_itens(tab, estilos, largura_util, novo))
-            fl.append(Spacer(1, 6 if novo else 8))
-        fl += _total_geral(doc, estilos, largura_util)
+        ultimo = len(doc["tabelas"]) - 1
+        altura_util = altura_pagina - topo - base
+        for k, tab in enumerate(doc["tabelas"]):
+            tabela = _tabela_anulacao(tab, estilos, largura_util) if doc["tipo"] == "ANULACAO" else _tabela_itens(tab, estilos, largura_util, novo)
+            bloco = [tabela]
+            if tab.get("pregao"):  # requisição com vários pregões: título antes das empresas de cada um, sem ficar órfão na página
+                bloco = [Paragraph(_x(tab["pregao"]), estilos["cel_neg"]), Spacer(1, 3), tabela]
+            if k < ultimo:
+                fl.append(KeepTogether(bloco) if tab.get("pregao") else bloco[0])
+                fl.append(Spacer(1, 6 if novo else 8))
+                continue
+            # última tabela + total geral + assinatura do requisitante: ficam juntos na mesma folha quando cabem em uma
+            final = bloco + [Spacer(1, 6 if novo else 8)] + _total_geral(doc, estilos, largura_util) + _assinatura(doc, estilos, fonte)
+            altura_final = sum(f.wrap(largura_util, altura_util)[1] for f in final)
+            if altura_final <= altura_util:
+                fl.append(KeepTogether(final))
+            else:
+                fl += bloco + [Spacer(1, 6 if novo else 8)] + _total_geral(doc, estilos, largura_util)
+                fl.append(KeepTogether(_assinatura(doc, estilos, fonte)))
     else:
         fl.append(Spacer(1, 6 if novo else 8))
-
-    # Assinatura do requisitante acompanhando a tabela
-    fl.append(KeepTogether(_assinatura(doc, estilos, fonte)))
+        fl.append(KeepTogether(_assinatura(doc, estilos, fonte)))
 
     # Padronização: O despacho das autoridades (Fiscal e OD) fica na próxima página
     if doc.get("despacho"):

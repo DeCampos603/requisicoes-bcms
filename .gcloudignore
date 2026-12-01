@@ -12,8 +12,6 @@ tests/
 saida/*
 !saida/.gitkeep
 anexos/*
-dados/nc/*
-dados/ne/*
 docs/*
 .env
 *.bat
