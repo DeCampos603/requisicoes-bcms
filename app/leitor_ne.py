@@ -271,6 +271,32 @@ def ler_ne(caminho: Path) -> dict:
     m_ordenador = re.search(r"Ordenador de Despesa\s*\n([^\n*]+)\n", texto_total)
     m_resp = re.search(r"Responsável pela Nota de Empenho\s*\n([^\n*]+)\n", texto_total)
 
+    def _extrair_dh_assinatura(bloco_inicio: str, bloco_fim_opts: tuple[str, ...]) -> tuple[str | None, str | None]:
+        pos_ini = texto_total.rfind(bloco_inicio)
+        if pos_ini < 0:
+            return None, None
+        trecho = texto_total[pos_ini + len(bloco_inicio):]
+        pos_fim = len(trecho)
+        for marcador in bloco_fim_opts:
+            idx = trecho.find(marcador)
+            if 0 <= idx < pos_fim:
+                pos_fim = idx
+        trecho = trecho[:pos_fim]
+        m_dh_ass = re.search(r"(\d{2}/\d{2}/\d{4})(?:\s+(\d{2}:\d{2}:\d{2}))?", trecho)
+        if not m_dh_ass:
+            return None, None
+        data_ass = m_dh_ass.group(1)
+        hora_ass = m_dh_ass.group(2)
+        dh_ass = f"{data_ass} {hora_ass}" if hora_ass else data_ass
+        return data_ass, dh_ass
+
+    data_ass_od, dh_ass_od = _extrair_dh_assinatura(
+        "Ordenador de Despesa", ("Responsável pela Nota de Empenho", "Assinaturas", "Versão Data/Hora")
+    )
+    _, dh_ass_resp = _extrair_dh_assinatura(
+        "Responsável pela Nota de Empenho", ("Assinaturas", "Versão Data/Hora")
+    )
+
     itens = _extrair_itens(paginas[1:] if len(paginas) > 1 else [])
     for it in itens:
         it.pop("_continuacao", None)
@@ -329,7 +355,10 @@ def ler_ne(caminho: Path) -> dict:
         "modalidade_licitacao": m_mod.group(1).strip() if m_mod else None,
         "amparo": m_ato.group(0) if m_ato else None,
         "ordenador": _lim(m_ordenador.group(1)) if m_ordenador else None,
+        "data_assinatura_od": data_ass_od,
+        "assinatura_od_data_hora": dh_ass_od,
         "responsavel": _lim(m_resp.group(1)) if m_resp else None,
+        "assinatura_resp_data_hora": dh_ass_resp,
         "consulta_em": m_cons.group(1) if m_cons else None,
         "itens": itens,
         "arquivo": caminho.name,
