@@ -6,11 +6,19 @@ Como funciona (determinístico e auditável — importante p/ órgão público):
      (nome do subitem + lista "Exemplos:" do manual), normalizado e sem acento.
   2. Cada palavra recebe peso IDF (palavras raras entre subitens discriminam
      mais; genéricas como "material"/"aquisição" pesam pouco).
-  3. Para um item, restringe-se aos ELEMENTOS compatíveis com o Tipo
-     (Material→30/52, Serviço→39/37/40/35/36/33) e pontua-se cada subitem pela
-     soma dos pesos das palavras em comum com a descrição.
+  3. Para um item, restringe-se aos ELEMENTOS permitidos (`elementos_permitidos`):
+     Material→30/52; Serviço→39 (padrão PJ), e 36/37/40/35/33 só com condição
+     positiva (fornecedor PF, léxico de mão de obra, TIC, consultoria, passagem).
+     Pontua-se cada subitem pela soma dos pesos das palavras em comum.
   4. Retorna o melhor subitem + confiança (Alta/Média/Baixa) + os termos que
-     dispararam a regra (para conferência humana).
+     dispararam a regra (para conferência humana). A confiança cai para Baixa
+     quando o elemento não é coerente com o documento do fornecedor.
+
+Ordem de decisão em `sugerir()`:
+  1. regra curada por código CATSER/CATMAT (`dados/regras_catalogo.csv`);
+  2. regra curada por regex (`dados/regras_nd.csv`), só se o elemento for permitido;
+  3. similaridade restrita aos elementos permitidos;
+  4. confiança com teste de coerência com o fornecedor.
 
 NÃO usa serviço externo: nenhuma descrição sai da rede. Há um gancho opcional
 para revisão por IA dos itens de baixa confiança (desligado por padrão).
@@ -76,9 +84,24 @@ def _stem(tok: str) -> str:
     return t
 
 
-def _tokens(texto: str) -> set[str]:
+def _tokens(texto: str, extra_stop: frozenset[str] = frozenset()) -> set[str]:
     brutos = re.findall(r"[a-z0-9]{3,}", _normalizar(texto))
-    return {_stem(t) for t in brutos if t not in _STOP}
+    return {_stem(t) for t in brutos if t not in _STOP and t not in extra_stop}
+
+
+# Termos que aparecem em dezenas de subitens de 36, 39 e 30 e não discriminam
+# nenhum. Valem SÓ para a descrição de SERVIÇO: em material, "kit reparo" e
+# "material de instalação" carregam informação. O índice dos subitens não muda.
+_STOP_SERVICO = frozenset({
+    "sistema", "sistemas", "manutencao", "manutencoes", "reparo", "reparos",
+    "conservacao", "instalacao", "instalacoes", "montagem", "desmontagem",
+    "remocao", "prestacao", "contratacao", "empresa", "especializada",
+    "geral", "parede", "preventiva", "corretiva",
+})
+
+
+def _eh_servico(tipo_item: str | None) -> bool:
+    return (tipo_item or "").strip().lower().startswith("serv")
 
 
 # O mesmo princípio natureza/aplicação vale para os EXEMPLOS do manual:
@@ -190,28 +213,96 @@ def _faixas(descricao: str) -> tuple[str, str, str]:
     return cabeca, " ".join(corpo), " ".join(aplic)
 
 
-def pesos_dos_tokens(descricao: str) -> dict[str, float]:
+def pesos_dos_tokens(descricao: str, extra_stop: frozenset[str] = frozenset()) -> dict[str, float]:
     """token → peso. Um token vale pelo trecho MAIS forte em que aparece."""
     cabeca, corpo, aplic = _faixas(descricao)
     pesos: dict[str, float] = {}
-    for t in _tokens(aplic):
+    for t in _tokens(aplic, extra_stop):
         pesos[t] = PESO_APLICACAO
-    for t in _tokens(corpo):
+    for t in _tokens(corpo, extra_stop):
         pesos[t] = max(pesos.get(t, 0.0), PESO_CORPO)
-    for t in _tokens(cabeca):
+    for t in _tokens(cabeca, extra_stop):
         pesos[t] = PESO_CABECA          # a cabeça sempre vence
     return pesos
 
 
-def classificar(descricao: str, tipo_item: str | None = None, top: int = 3) -> list[dict]:
+# =============================================================================
+# ELEMENTOS PERMITIDOS — restrição de domínio antes da similaridade
+#
+# Os elementos 36 e 39 têm subitens quase homônimos (36.22 × 39.16 imóveis,
+# 36.20 × 39.19 veículos). O placar lexical não separa os dois; o documento do
+# fornecedor separa: CNPJ nunca vai para 36, CPF só vai para 36. Os demais
+# elementos de serviço (37, 40, 35, 33) exigem léxico positivo; 39 é o padrão PJ.
+# =============================================================================
+# CNPJ numérico ou alfanumérico (IN RFB 2.229/2024) e CPF, inteiros, formatados
+# ou com máscara (***.456.789-**). O lookahead impede casar o prefixo de um
+# número mais longo.
+_RX_CNPJ = re.compile(r"^[A-Z0-9]{2}\.?[A-Z0-9]{3}\.?[A-Z0-9]{3}/?[A-Z0-9]{4}-?\d{2}(?![A-Z0-9])")
+_RX_CPF = re.compile(r"^[\d*]{3}\.?[\d*]{3}\.?[\d*]{3}-?[\d*]{2}(?![\d*])")
+
+_RX_TIC = re.compile(
+    r"\b(software|licenc|nuvem|cloud|hospedagem de (site|dados|aplica)|datacenter|data center|"
+    r"rede de dados|internet|link de dados|outsourcing de impress|desenvolvimento de (sistema|software)|"
+    r"suporte de ti|suporte tecnico de ti|telefonia ip|tecnologia da informacao)")
+_RX_MAO_DE_OBRA = re.compile(
+    r"\b(posto de trabalho|postos de trabalho|dedicacao exclusiva|terceirizad|mao de obra|"
+    r"vigilancia|recepcao|recepcionista|copeiragem|limpeza predial continua)")
+_RX_CONSULTORIA = re.compile(r"\b(consultori|auditoria)")
+_RX_PASSAGEM = re.compile(r"\b(passage|locomoc|fretamento|traslado|transporte de pessoa)")
+
+
+def tipo_fornecedor(fornecedor: str | None) -> str | None:
+    """'PJ', 'PF' ou None (desconhecido), pelo documento no início do campo.
+
+    Aceita "43.324.338/0001-01 - RAZÃO SOCIAL" (planilha do robô), só os dígitos
+    (requisição) e CPF mascarado.
+    """
+    txt = (fornecedor or "").strip().upper()
+    if _RX_CNPJ.match(txt):
+        return "PJ"
+    if _RX_CPF.match(txt):
+        return "PF"
+    return None
+
+
+def elementos_permitidos(tipo_item: str | None, descricao: str,
+                         fornecedor: str | None = None) -> set[str]:
+    """Leque de elementos coerente com o item e o fornecedor (vazio = sem restrição)."""
+    base = set(ref.elementos_candidatos(tipo_item)) if tipo_item else set()
+    if not base or not _eh_servico(tipo_item):
+        return base
+    texto = _normalizar(descricao)
+    tf = tipo_fornecedor(fornecedor)
+    if tf == "PF":
+        return {"36"} & base
+    permitidos = {"39"}
+    if tf is None:
+        permitidos.add("36")            # sem documento: mantém 36; a confiança cai (C4)
+    if _RX_TIC.search(texto):
+        permitidos.add("40")
+    if _RX_MAO_DE_OBRA.search(texto):
+        permitidos.add("37")
+    if _RX_CONSULTORIA.search(texto):
+        permitidos.add("35")
+    if _RX_PASSAGEM.search(texto):
+        permitidos.add("33")
+    return permitidos & base
+
+
+def classificar(descricao: str, tipo_item: str | None = None, top: int = 3,
+                fornecedor: str | None = None) -> list[dict]:
     """Retorna os `top` subitens mais prováveis para a descrição."""
     docs, idf = _indice()
-    pesos = pesos_dos_tokens(descricao)
+    extra = _STOP_SERVICO if _eh_servico(tipo_item) else frozenset()
+    pesos = pesos_dos_tokens(descricao, extra)
+    if not pesos and extra:             # a descrição só tinha termos genéricos
+        extra = frozenset()
+        pesos = pesos_dos_tokens(descricao)
     if not pesos:
         return []
-    toks_cabeca = _tokens(_faixas(descricao)[0])
+    toks_cabeca = _tokens(_faixas(descricao)[0], extra)
 
-    elems_ok = set(ref.elementos_candidatos(tipo_item)) if tipo_item else set()
+    elems_ok = elementos_permitidos(tipo_item, descricao, fornecedor)
 
     resultados = []
     for r, bolsa_sub in docs:
@@ -237,10 +328,31 @@ def classificar(descricao: str, tipo_item: str | None = None, top: int = 3) -> l
     return resultados[:top]
 
 
-def _confianca(resultados: list[dict]) -> str:
+def coerente_com_fornecedor(elemento: str, fornecedor: str | None) -> bool:
+    """36 (pessoa física) exige CPF; qualquer outro elemento de serviço exige que não seja CPF.
+
+    Fornecedor desconhecido não confirma o 36: o elemento é incoerente até prova em contrário.
+    """
+    if elemento not in _ELEMENTOS_SERVICO:
+        return True                     # material (30/52): o documento não decide
+    tf = tipo_fornecedor(fornecedor)
+    if elemento == "36":
+        return tf == "PF"
+    return tf != "PF"
+
+
+_ELEMENTOS_SERVICO = frozenset(ref.elementos_candidatos("Serviço"))
+
+
+def _confianca(resultados: list[dict], fornecedor: str | None = None) -> str:
     if not resultados:
         return "Baixa"
     melhor = resultados[0]
+    # O placar mede só a margem lexical; não detecta elemento incompatível com o
+    # documento do fornecedor (36.22 para um CNPJ saía "Alta"). Com o leque de
+    # elementos permitidos ativo, este teste só dispara sem fornecedor conhecido.
+    if not coerente_com_fornecedor(melhor["elemento"], fornecedor):
+        return "Baixa"
     # Um ÚNICO token em comum não é evidência suficiente: foi assim que
     # "FERMENTO, TIPO BIOLÓGICO" virou MATERIAL BIOLÓGICO (só "biologic" casou)
     # e "FRUTA, TIPO MAÇÃ" virou CAMA/MESA/BANHO (só "maca", de "colchões para
@@ -295,46 +407,133 @@ def _regras(caminho: str | None = None) -> tuple:
     return tuple(out)
 
 
-def aplicar_regra(descricao: str) -> dict | None:
-    """Primeira regra curada que casa com a descrição normalizada (ou None)."""
+def aplicar_regra(descricao: str, elementos: set[str] | None = None) -> dict | None:
+    """Primeira regra curada que casa com a descrição normalizada (ou None).
+
+    `elementos` (não vazio) restringe às regras cujo elemento está no leque
+    permitido: sem isso, um serviço de higienização de reservatório casava com a
+    regra de material laboratorial (30.35).
+    """
     texto = _normalizar(descricao)
     if not texto:
         return None
     for r in _regras():
+        if elementos and r["elemento"] not in elementos:
+            continue
         if r["rx"].search(texto):
             return r
     return None
 
 
-def sugerir(descricao: str, tipo_item: str | None = None) -> dict:
+# =============================================================================
+# REGRAS CURADAS POR CÓDIGO DE CATÁLOGO (CATSER/CATMAT)
+#
+# A descrição CATSER tem 4 a 6 tokens úteis e o conjunto de códigos de serviço
+# é pequeno e repetido: tabela código → subitem resolve melhor que similaridade
+# e não muda com a redação do edital. Status "validado" (conferido pela SALC/
+# Conformidade) sai como Alta; "pendente" sai como Média, para revisão.
+# =============================================================================
+_cands_catalogo = [os.path.join(os.path.dirname(c), "regras_catalogo.csv") for c in _cands_regras]
+CSV_REGRAS_CATALOGO = next((c for c in _cands_catalogo if os.path.exists(c)), _cands_catalogo[1])
+
+# Regra de catálogo aponta 39 e o fornecedor é PF: mesmo assunto no elemento 36.
+# Única conversão automática entre elementos; par ausente → similaridade em 36.
+_EQUIVALENTE_PF = {
+    ("39", "16"): ("36", "22"),   # reparo e manutenção de bens imóveis
+    ("39", "17"): ("36", "18"),   # reparo e manutenção de máquinas e equipamentos
+    ("39", "19"): ("36", "20"),   # reparo e manutenção de veículos
+    ("39", "20"): ("36", "21"),   # reparo e manutenção de bens móveis de outras naturezas
+    ("39", "78"): ("36", "25"),   # limpeza e conservação
+}
+
+
+def _codigo_catalogo(codigo: str | int | None) -> str:
+    """Só os dígitos, sem zeros à esquerda ("03565" e 3565 → "3565")."""
+    dig = re.sub(r"\D", "", str(codigo or ""))
+    return dig.lstrip("0") or ""
+
+
+@lru_cache(maxsize=2)
+def _regras_catalogo(caminho: str | None = None) -> dict[str, dict]:
+    caminho = caminho or CSV_REGRAS_CATALOGO
+    if not os.path.exists(caminho):
+        return {}
+    out: dict[str, dict] = {}
+    with open(caminho, "r", encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader((l for l in f if l.strip() and not l.lstrip().startswith("#")),
+                                  delimiter=";"):
+            cod = _codigo_catalogo(row.get("codigo"))
+            elem = (row.get("elemento") or "").strip()
+            sub = (row.get("subitem") or "").strip().zfill(2)
+            if not cod or not elem:
+                continue
+            out[cod] = {"elemento": elem, "subitem": sub,
+                        "validado": (row.get("status") or "").strip().lower() == "validado",
+                        "obs": (row.get("observacao") or "").strip()}
+    return out
+
+
+def aplicar_regra_catalogo(codigo: str | int | None, fornecedor: str | None = None,
+                           elementos: set[str] | None = None) -> dict | None:
+    """Regra do código de catálogo, já convertida para 36 se o fornecedor for PF.
+
+    Devolve None se não houver regra, se o elemento final não estiver no leque
+    permitido, ou se o PF não tiver subitem equivalente em 36.
+    """
+    regra = _regras_catalogo().get(_codigo_catalogo(codigo))
+    if not regra:
+        return None
+    elem, sub = regra["elemento"], regra["subitem"]
+    if elem == "39" and tipo_fornecedor(fornecedor) == "PF":
+        par = _EQUIVALENTE_PF.get((elem, sub))
+        if not par:
+            return None
+        elem, sub = par
+    if elementos and elem not in elementos:
+        return None
+    return {**regra, "elemento": elem, "subitem": sub}
+
+
+def _saida(reg: dict, confianca: str, termos: str, alternativas: str = "") -> dict:
+    return {
+        "ND_Sugerida": reg["nd"],
+        "Subitem_Sugerido": f"{reg['elemento']}.{reg['subitem']} - {reg['subitem_nome']}",
+        "Categoria_Geral": reg.get("categoria_geral", ""),
+        "Confianca_ND": confianca,
+        "ND_Termos": termos,
+        "ND_Alternativas": alternativas,
+    }
+
+
+def sugerir(descricao: str, tipo_item: str | None = None, fornecedor: str | None = None,
+            codigo_catalogo: str | int | None = None) -> dict:
     """Melhor sugestão (1) com confiança e rastro, p/ preencher a planilha.
 
-    Ordem: 1) regra curada (determinística e auditável); 2) similaridade.
+    Ordem: 1) regra por código de catálogo; 2) regra curada por regex, se o
+    elemento for permitido; 3) similaridade restrita aos elementos permitidos.
+    `fornecedor` é o campo como vem da planilha ("CNPJ - RAZÃO") ou só o documento.
     """
-    regra = aplicar_regra(descricao)
+    elems = elementos_permitidos(tipo_item, descricao, fornecedor)
+
+    regra_cat = aplicar_regra_catalogo(codigo_catalogo, fornecedor, elems)
+    if regra_cat:
+        reg = ref.buscar(regra_cat["elemento"], regra_cat["subitem"])
+        if reg:
+            conf = "Alta (regra catálogo)" if regra_cat["validado"] else "Média (regra catálogo)"
+            obs = f": {regra_cat['obs']}" if regra_cat["obs"] else ""
+            return _saida(reg, conf, f"catálogo {_codigo_catalogo(codigo_catalogo)}{obs}")
+
+    regra = aplicar_regra(descricao, elems)
     if regra:
         reg = ref.buscar(regra["elemento"], regra["subitem"])
         if reg:
-            return {
-                "ND_Sugerida": reg["nd"],
-                "Subitem_Sugerido": f"{reg['elemento']}.{reg['subitem']} - {reg['subitem_nome']}",
-                "Categoria_Geral": reg.get("categoria_geral", ""),
-                "Confianca_ND": "Alta (regra)",
-                "ND_Termos": f"regra: {regra['obs']}" if regra["obs"] else "regra curada",
-                "ND_Alternativas": "",
-            }
+            return _saida(reg, "Alta (regra)",
+                          f"regra: {regra['obs']}" if regra["obs"] else "regra curada")
 
-    r = classificar(descricao, tipo_item, top=3)
+    r = classificar(descricao, tipo_item, top=3, fornecedor=fornecedor)
     if not r:
         return {"ND_Sugerida": "", "Subitem_Sugerido": "", "Categoria_Geral": "",
                 "Confianca_ND": "Baixa", "ND_Termos": "", "ND_Alternativas": ""}
     melhor = r[0]
     alternativas = "; ".join(f"{x['elemento']}.{x['subitem']}({x['score']})" for x in r[1:])
-    return {
-        "ND_Sugerida": melhor["nd"],
-        "Subitem_Sugerido": f"{melhor['elemento']}.{melhor['subitem']} - {melhor['subitem_nome']}",
-        "Categoria_Geral": melhor.get("categoria_geral", ""),
-        "Confianca_ND": _confianca(r),
-        "ND_Termos": ", ".join(melhor["termos"]),
-        "ND_Alternativas": alternativas,
-    }
+    return _saida(melhor, _confianca(r, fornecedor), ", ".join(melhor["termos"]), alternativas)

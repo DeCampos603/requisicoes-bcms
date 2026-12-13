@@ -752,14 +752,19 @@ def _descricao_bate_com_ata(desc: str, desc_ata: str) -> bool:
 
 
 def _checar_subitem(av: Avaliacao, pi: str, n_item, desc: str | None, si: str | None, fonte: dict | None,
-                    objeto: str | None, fontes: list[dict] | None = None) -> dict | None:
-    """Sugere o subitem pela ND da NC (ou pela ND de destino do detalhamento) e confere o SI informado."""
+                    objeto: str | None, fontes: list[dict] | None = None, fornecedor: str | None = None,
+                    codigo_catalogo: str | None = None) -> dict | None:
+    """Sugere o subitem pela ND da NC (ou pela ND de destino do detalhamento) e confere o SI informado.
+
+    O CNPJ/CPF do fornecedor separa 36 (pessoa física) de 39 (pessoa jurídica); o código CATSER/CATMAT da ata
+    aciona a regra curada por código.
+    """
     if not desc or not fonte or not classificacao.disponivel():
         return None
     nd = fonte["nd"]
     if classificacao.nd_indetalhada(nd):  # ND de destino ainda não escolhida: nada a sugerir por elemento
         return None
-    r = classificacao.verificar_subitem(desc, si or "", nd, objeto)
+    r = classificacao.verificar_subitem(desc, si or "", nd, objeto, fornecedor=fornecedor, codigo_catalogo=codigo_catalogo)
     todas_fontes = [f for f in (fontes or [fonte]) if f and f.get("nd")]
     if si:
         validos = {x["subitem"] for f_ in todas_fontes for x in classificacao.subitens_do_elemento(f_["nd"])}
@@ -919,7 +924,9 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
             if desc is None or und not in unidades or qtde is None or vu is None or si is None or n_item is None:
                 ok_geral = False
             desc_para_si = ref["descricao"] if (ref and ref.get("descricao") and desc and _descricao_bate_com_ata(desc, ref["descricao"])) else desc
-            sugestao = _checar_subitem(av, pi, n_item, desc_para_si, si, fonte, d.get("objeto"), fontes=fontes)
+            codigo_cat = (ref or {}).get("catmat") or it.get("catmat")
+            sugestao = _checar_subitem(av, pi, n_item, desc_para_si, si, fonte, d.get("objeto"), fontes=fontes,
+                                       fornecedor=cnpj, codigo_catalogo=str(codigo_cat) if codigo_cat else None)
             ref_cat = ref
             if ref_cat and ref_cat.get("catmat"):
                 itens_cat.append({"tipo": modulo_pca.tipo_catalogo(ref_cat.get("catalogo")), "codigo": ref_cat["catmat"],

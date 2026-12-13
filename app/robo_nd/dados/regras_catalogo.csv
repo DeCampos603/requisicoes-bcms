@@ -1,0 +1,34 @@
+codigo;elemento;subitem;status;observacao
+# ---------------------------------------------------------------------------
+# REGRAS CURADAS POR CODIGO DE CATALOGO (CATSER/CATMAT)
+#
+# Consultadas ANTES das regras por regex e da similaridade. A chave e o codigo
+# do catalogo, que nao muda com a redacao do edital.
+#
+# status:
+#   validado -> conferido pela SALC/Conformidade; sai como "Alta (regra catalogo)"
+#   pendente -> ainda nao conferido; sai como "Media (regra catalogo)"
+#
+# Fornecedor PF: a regra 39.16/17/19/20/78 vira 36.22/18/20/21/25 (mesmo
+# assunto). Sem equivalente em 36, o item vai para a similaridade.
+#
+# Base: Manual de Classificacao da Despesa (exemplos de 39.16, 39.17, 39.33 e
+# 39.78) e os 21 codigos CATSER do painel de 07/12/2026.
+# ---------------------------------------------------------------------------
+2771;39;17;pendente;Ar condicionado - manutencao de sistemas/limpeza. Usar 39.16 se o sistema for central, VRF ou dutado, integrado ao imovel
+2020;39;17;pendente;Ar condicionado - instalacao/montagem/desmontagem. Mesma ressalva de 39.16 para sistema integrado ao imovel
+3492;39;17;pendente;Ar condicionado - manutencao de aparelhos de parede
+20796;39;17;pendente;Instalacao/manutencao de camara fria
+3670;39;17;pendente;Manutencao de equipamentos de cozinha industrial
+21768;39;17;pendente;Assistencia tecnica de radiocomunicacao
+18619;39;19;pendente;Ar condicionado de veiculo
+3565;39;19;pendente;Manutencao de veiculos leves e pesados
+18678;39;19;pendente;Manutencao de veiculos leves - injecao eletronica
+5878;39;19;pendente;Manutencao de veiculos pesados - parte mecanica
+3573;39;19;pendente;Manutencao de veiculos pesados
+1627;39;16;pendente;Manutencao/reforma predial
+15814;39;16;pendente;Instalacao/remocao de divisoria, persiana, esquadria
+3417;39;33;pendente;Desinsetizacao/desratizacao/dedetizacao (39.33 Dedetizacao/tratamento de residuos)
+20680;39;33;pendente;Descupinizacao (39.33 Dedetizacao/tratamento de residuos)
+13595;39;78;pendente;Higienizacao de reservatorio de agua (Manual: desinfeccao de caixa d'agua em 39.78)
+16527;39;78;pendente;Limpeza de fossa/esgoto (Manual: limpeza de fossa em 39.78)
