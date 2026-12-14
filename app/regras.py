@@ -31,6 +31,7 @@ from .validadores import (ErroFormato, mascarar_cpf, validar_contrato, validar_d
 PRAZO_ADESAO_DIAS = 90  # Decreto 11.462/2023, art. 31, § 2º
 SALDO_DEFASADO_DIAS = 3
 UGS_BCMS = ("160329", "167329")
+MODO_ASSINATURA = "FISICA"  # fixo: o DIEx é impresso e assinado à mão
 MESES = {"JAN": 1, "FEV": 2, "MAR": 3, "ABR": 4, "MAI": 5, "JUN": 6, "JUL": 7, "AGO": 8, "SET": 9, "OUT": 10, "NOV": 11, "DEZ": 12}
 
 
@@ -229,10 +230,9 @@ def _avaliar_cabecalho(av: Avaliacao, d: dict, hoje: date) -> dict | None:
     if outro:
         av.alerta("DIEX_OUTRO_NUP", "cabecalho.diex",
                   f"O DIEx {diex} já foi usado com outro NUP ({outro['nup']}) neste ano. Confira o número.")
-    modo_ass = str(c.get("modo_assinatura") or "DIGITAL").upper().strip()
-    if modo_ass not in ("DIGITAL", "FISICA"):
-        modo_ass = "DIGITAL"
-    return {"diex": diex, "nup": nup, "data": data, "modo_assinatura": modo_ass,
+    # Assinatura sempre física/manuscrita (DIEx impresso e assinado à caneta): o valor enviado pelo
+    # navegador é ignorado, inclusive rascunhos antigos salvos com "DIGITAL".
+    return {"diex": diex, "nup": nup, "data": data, "modo_assinatura": MODO_ASSINATURA,
             "requisitante": {"posto": posto, "nome": nome, "funcao": funcao,
                              "respondendo": _bool(rq.get("respondendo"))}}
 
