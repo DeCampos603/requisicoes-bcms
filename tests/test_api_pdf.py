@@ -293,25 +293,21 @@ def test_json_com_tipo_trocado_devolve_422_e_nao_500(client):
             assert r.status_code in (200, 422), (tipo, corpo, r.status_code, r.text[:200])
 
 
-def test_modo_assinatura_digital_e_fisica(client, repo):
-    p_dig = payload_requisicao()
-    p_dig["cabecalho"]["modo_assinatura"] = "DIGITAL"
-    r_dig = client.post("/api/gerar/requisicao", json=p_dig)
-    assert r_dig.status_code == 200
-    pdf_dig = pymupdf.open(config.SAIDA / r_dig.json()["documento"])
-    txt_dig = " ".join(" ".join(p.get_text().split()) for p in pdf_dig)
-    assert "Assinatura Digital" in txt_dig or "Lei nº 14.063/2020" in txt_dig
-    metas = pdf_dig.metadata
-    assert "Assinatura Digital" in metas.get("keywords", "")
-
-    p_fis = payload_requisicao()
-    p_fis["cabecalho"]["diex"] = "28-COSM/CMDO/BCMS"
-    p_fis["cabecalho"]["modo_assinatura"] = "FISICA"
-    r_fis = client.post("/api/gerar/requisicao", json=p_fis)
-    assert r_fis.status_code == 200
-    pdf_fis = pymupdf.open(config.SAIDA / r_fis.json()["documento"])
-    txt_fis = " ".join(" ".join(p.get_text().split()) for p in pdf_fis)
-    assert "Espaço para Assinatura Digital" not in txt_fis
+def test_assinatura_sempre_fisica(client, repo):
+    """O DIEx sai sempre com assinatura física: mesmo um rascunho antigo com "DIGITAL" é ignorado."""
+    for i, modo in enumerate(("DIGITAL", "FISICA", None)):
+        p = payload_requisicao()
+        p["cabecalho"]["diex"] = f"{28 + i}-COSM/CMDO/BCMS"
+        if modo is None:
+            p["cabecalho"].pop("modo_assinatura", None)
+        else:
+            p["cabecalho"]["modo_assinatura"] = modo
+        r = client.post("/api/gerar/requisicao", json=p)
+        assert r.status_code == 200, (modo, r.text[:300])
+        pdf = pymupdf.open(config.SAIDA / r.json()["documento"])
+        txt = " ".join(" ".join(pg.get_text().split()) for pg in pdf)
+        assert "Espaço para Assinatura Digital" not in txt, modo
+        assert "Assinatura Digital" not in (pdf.metadata.get("keywords") or ""), modo
 
 
 def test_defasagem_status_e_calculo(client):
