@@ -144,3 +144,9 @@ py -3 -m pytest tests -q
 ```
 
 Os testes de leitura de PDF real e de upload usam arquivos do Drive e são pulados se não existirem.
+
+## Autoria e direitos
+
+Desenvolvido por **3º Sgt De Campos**, Aux SALC do Batalhão Central de Manutenção e Suprimento (BCMS).
+
+Todos os direitos reservados. Sistema de uso interno da administração militar: ter acesso ao código não autoriza seu uso, cópia ou distribuição. Veja [LICENSE](LICENSE).
