@@ -136,12 +136,12 @@ class _CanvasNumerado(rl_canvas.Canvas):
     rodape_texto = ""
     fonte = "Times-Roman"
     marca_dagua: str | None = None  # prévia: "RASCUNHO" em diagonal, para ninguém imprimir/assinar a prévia por engano
-    modo_assinatura = "DIGITAL"
+    modo_assinatura = "FISICA"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._estados: list[dict] = []
-        if getattr(self, "modo_assinatura", "DIGITAL") == "DIGITAL":
+        if getattr(self, "modo_assinatura", "FISICA") == "DIGITAL":
             try:
                 self.setKeywords("DIEx, BCMS, Lei 14.133/2021, Assinatura Digital, Gov.br, SPED, ICP-Brasil")
             except Exception:
@@ -153,7 +153,7 @@ class _CanvasNumerado(rl_canvas.Canvas):
 
     def save(self):
         total = len(self._estados)
-        if getattr(self, "modo_assinatura", "DIGITAL") == "DIGITAL":
+        if getattr(self, "modo_assinatura", "FISICA") == "DIGITAL":
             try:
                 self._doc.info.keywords = "DIEx, BCMS, Lei 14.133/2021, Assinatura Digital, Gov.br, SPED, ICP-Brasil"
             except Exception:
@@ -575,7 +575,7 @@ def gerar_pdf_documento(doc: dict, destino: Path | io.BytesIO, rascunho: bool = 
     class Canvas(_CanvasNumerado):
         rodape_texto = doc["rodape"]
         marca_dagua = "RASCUNHO" if rascunho else None
-        modo_assinatura = doc.get("modo_assinatura", "DIGITAL")
+        modo_assinatura = doc.get("modo_assinatura", "FISICA")
 
     Canvas.fonte = fonte
     pdf = BaseDocTemplate(destino if isinstance(destino, io.BytesIO) else str(destino), pagesize=papel, leftMargin=esq, rightMargin=dire, topMargin=topo, bottomMargin=base,

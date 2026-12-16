@@ -42,7 +42,7 @@ const cacheNE = new Map();
 const hojeISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 function novoCabecalho() {
-  return { diex: '', nup: '', data: hojeISO(), modo_assinatura: 'DIGITAL', requisitante: { posto: '', nome: '', funcao: '', respondendo: false } };
+  return { diex: '', nup: '', data: hojeISO(), modo_assinatura: 'FISICA', requisitante: { posto: '', nome: '', funcao: '', respondendo: false } };
 }
 function estadoInicial(t) {
   if (t === 'requisicao') {
@@ -359,13 +359,7 @@ function secIdentificacao(num, id = 'sec-identificacao') {
     ${campo({ rotulo: 'Nome completo do requisitante', bind: 'cabecalho.requisitante.nome', mascara: 'upper', placeholder: 'FULANO DE TAL SILVA' })}
     ${campo({ rotulo: 'Função (campo "Do")', bind: 'cabecalho.requisitante.funcao', lista: 'dl-funcao', placeholder: 'Chefe da Seção de Transporte' })}
     ${marca({ rotulo: 'Assina respondendo pela função', bind: 'cabecalho.requisitante.respondendo' })}
-    <div class="campo largo" style="margin-top:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)">
-      <span class="rotulo" style="display:flex;align-items:center;gap:6px"><span>🖊️</span> Modo de Assinatura do Documento</span>
-      <div class="opcoes" style="margin-top:6px">
-        <label><input type="radio" name="cabecalho.modo_assinatura" data-bind="cabecalho.modo_assinatura" value="DIGITAL"${(get(estados[tipo], 'cabecalho.modo_assinatura') || 'DIGITAL') !== 'FISICA' ? ' checked' : ''}> <strong>Digital (Gov.br / SPED / ICP-Brasil)</strong> <span class="ajuda">— campos demarcados para certificado digital</span></label>
-        <label><input type="radio" name="cabecalho.modo_assinatura" data-bind="cabecalho.modo_assinatura" value="FISICA"${get(estados[tipo], 'cabecalho.modo_assinatura') === 'FISICA' ? ' checked' : ''}> <strong>Física / Manuscrita</strong> <span class="ajuda">— para impressão em papel e caneta</span></label>
-      </div>
-    </div>
+    <div class="largo"><span class="ajuda">🖊️ Assinatura física (manuscrita): o DIEx sai pronto para imprimir e assinar à caneta.</span></div>
   </div>${datalistFuncao}`;
   return cartao(num, 'Identificação do DIEx', 'Quem requisita, número do DIEx e NUP do processo.', corpo, id);
 }
@@ -4348,28 +4342,12 @@ async function gerar() {
       registrarTramitacaoAoGerar(r, p);
       atualizarBadgeTramitacao();
       const el = $('#resultado'); el.hidden = false;
-      const modoAss = get(estados[tipo], 'cabecalho.modo_assinatura') || 'DIGITAL';
-      const painelAssinador = modoAss === 'DIGITAL' ? `
-        <div class="painel-assinador">
-          <h3><span>🖊️</span> Integração com Assinador Digital Oficial</h3>
-          <p>O DIEx foi gerado com layout preparado para assinatura eletrônica avançada (Lei nº 14.063/2020 e Portaria nº 2.321/2014), sem necessidade de impressão.</p>
-          <div class="linha-botoes" style="margin:0 0 10px">
-            <a class="btn btn-primario" href="https://assinador.iti.br" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">Assinar no Gov.br (Gratuito) ↗</a>
-            <a class="btn" href="https://validar.iti.gov.br" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">Validar Assinatura (ITI) ↗</a>
-          </div>
-          <ol>
-            <li>Baixe o PDF consolidado pelo botão acima;</li>
-            <li>Abra o <strong>Assinador Gov.br</strong> e faça login com sua conta (prata/ouro);</li>
-            <li>Arraste sua assinatura para o campo demarcado ao final do DIEx e confirme;</li>
-            <li>Junte o documento assinado ao processo no SPED ou SEI-Ex.</li>
-          </ol>
-        </div>` : '';
       el.innerHTML = `<h2>Documento gerado com sucesso</h2><p>${r.paginas_diex} página(s) de DIEx${r.anexos.length ? ' + anexos: ' + esc(r.anexos.join(', ')) : ''}.</p>
         <div class="linha-botoes">${r.completo ? `<a class="btn btn-primario" href="/api/pdf/${encodeURIComponent(r.completo)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Abrir PDF com anexos</a>` : ''}
         <a class="btn ${r.completo ? '' : 'btn-primario'}" href="/api/pdf/${encodeURIComponent(r.documento)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">${r.completo ? 'Só o DIEx (PDF)' : 'Abrir PDF'}</a>
         ${r.docx ? `<a class="btn" href="/api/docx/${encodeURIComponent(r.docx)}" download="${encodeURIComponent(r.docx)}" style="text-decoration:none;display:inline-flex;align-items:center">Baixar Word (.docx)</a>` : ''}
         ${r.zip ? `<a class="btn btn-primario" href="/api/zip/${encodeURIComponent(r.zip)}" download="${encodeURIComponent(r.zip)}" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px"><span>📦</span> Baixar Word + Anexos (ZIP)</a>` : ''}
-        <button type="button" id="btn-previa">Pré-visualizar</button><button type="button" id="btn-novo">Novo documento</button></div>${painelAssinador}`;
+        <button type="button" id="btn-previa">Pré-visualizar</button><button type="button" id="btn-novo">Novo documento</button></div>`;
       $('#btn-previa').onclick = () => abrirPrevia(r.completo || r.documento);
       $('#btn-novo').onclick = () => { estados[tipo] = estadoInicial(tipo); ls.del(`reqemp.v1.${tipo}`); ultimo[tipo] = null; el.hidden = true; limpar(); montar(); validar(); };
       el.scrollIntoView({ block: 'nearest' });
