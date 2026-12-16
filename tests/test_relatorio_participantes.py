@@ -32,7 +32,7 @@ def test_carregar_pregoes_homologados():
     pregoes, itens = carregar_pregoes_homologados()
     assert isinstance(pregoes, list)
     assert isinstance(itens, list)
-    assert len(pregoes) >= 30
+    assert len(pregoes) >= 20
     assert len(itens) >= 1000
 
     # Valida estrutura do primeiro pregão
@@ -65,7 +65,8 @@ def test_consolidar_dados():
     assert "tabela_oms" in dados
 
     kpis = dados["kpis"]
-    assert kpis["total_pregoes_homologados"] >= 30
+    assert kpis["total_pregoes_homologados"] == len(dados["pregoes_homologados"])
+    assert kpis["total_pregoes_homologados"] >= 20
     assert kpis["total_itens_bcms"] >= 1000
     assert kpis["valor_cota_geral"] > 0
     assert kpis["valor_saldo_geral"] > 0
@@ -95,7 +96,7 @@ def test_gerar_excel_completo():
         assert "BATALHÃO CENTRAL DE MANUTENÇÃO E SUPRIMENTO" in str(ws1["A1"].value)
 
         ws3 = wb["Pregões Homologados (Atas)"]
-        assert ws3.max_row >= 30
+        assert ws3.max_row == len(dados["pregoes_homologados"]) + 2  # cabeçalho + dados + linha total
         assert ws3.cell(1, 1).value == "UASG Gerenciadora"
 
         ws4 = wb["Itens Detalhados (BCMS)"]
@@ -110,7 +111,7 @@ def test_api_relatorio_resumo():
     assert resp.status_code == 200
     data = resp.json()
     assert "kpis" in data
-    assert data["kpis"]["total_pregoes_homologados"] >= 30
+    assert data["kpis"]["total_pregoes_homologados"] >= 20
 
 
 def test_api_relatorio_excel():

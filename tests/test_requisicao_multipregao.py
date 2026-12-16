@@ -59,6 +59,34 @@ def test_pregao_adicional_de_adesao_e_recusado(repo):
     assert "PREGAO_ADICIONAL_NAO_SUPORTADO" in codigos(av, "ERRO")
 
 
+def _disp(numero, valor):
+    return {"modalidade": "DISPENSA", "licitacao": {"numero": numero, "fundamento_dispensa": "ART75_II"},
+            "fornecedores": [{"cnpj": "29.381.249/0001-76", "nome": "AM21 AUTO PECAS E MOTORES LTDA", "itens": [
+                {"item": 1, "si": "39", "descricao": "ITEM DE DISPENSA TESTE", "und": "Und", "qtde": "1", "valor_unit": valor}]}]}
+
+
+def _caso_dispensas():
+    d1 = _disp("25/2026", "1000,00")
+    return payload_requisicao(modalidade="DISPENSA", licitacao=d1["licitacao"], fornecedores=d1["fornecedores"],
+                              contrato={"possui": False, "hipotese": "ART95_I"},
+                              licitacoes_extras=[_disp("26/2026", "500,00"), _disp("33/2026", "250,00")])
+
+
+def test_varias_dispensas_da_ug_no_mesmo_diex(repo):
+    av = regras.avaliar_requisicao(_caso_dispensas())
+    assert "PREGAO_ADICIONAL_NAO_SUPORTADO" not in codigos(av, "ERRO")
+    assert [b["licitacao"]["numero"] for b in av.norm["licitacoes"]] == ["25/2026", "26/2026", "33/2026"]
+    assert av.norm["total"] == regras.parse_decimal("1750,00")
+    doc = textos.montar_requisicao(av.norm)
+    assert "por meio das dispensas de licitação" in doc["paragrafos"][0]
+    assert [t.get("pregao", "")[:16] for t in doc["tabelas"]] == ["DISPENSA Nº 25/2", "DISPENSA Nº 26/2", "DISPENSA Nº 33/2"]
+
+
+def test_dispensa_como_bloco_de_requisicao_de_pregao_e_recusada(repo):
+    av = regras.avaliar_requisicao(_caso(_disp("26/2026", "500,00")))
+    assert "PREGAO_ADICIONAL_NAO_SUPORTADO" in codigos(av, "ERRO")
+
+
 def test_roteiro_traz_uma_minuta_por_pregao(repo, tmp_path, capsys):
     arq = tmp_path / "caso.json"
     arq.write_text(json.dumps(_caso(), ensure_ascii=False), encoding="utf-8")

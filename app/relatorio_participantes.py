@@ -185,7 +185,9 @@ def carregar_pregoes_homologados() -> tuple[list[dict], list[dict]]:
         vigencias_fim = []
 
         for it in itens:
-            vu = parse_decimal(it.get("valor_unitario") or "0")
+            # maior desconto: valor da ata é 1,00; o preço real é o líquido do PNCP
+            vu = parse_decimal((it.get("criterio") == "Maior desconto" and it.get("valor_liquido"))
+                               or it.get("valor_unitario") or "0")
             q_hom_global = parse_decimal(it.get("qtd_homologada") or "0")
             q_cota_bcms = parse_decimal(it.get("qtd_autorizada") or "0")
             q_sal_bcms = parse_decimal(it.get("qtd_saldo") or "0")

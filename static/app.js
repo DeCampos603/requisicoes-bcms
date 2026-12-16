@@ -2286,7 +2286,7 @@ async function abrirItensPregao() {
       const bloq = motivoBloqueio(i);
       return `<tr${bloq ? ' class="bloqueado"' : ''}><td class="col-sel"><input type="checkbox" data-sel-item="${esc(i.item)}" aria-label="Marcar o item ${esc(i.item)}" ${sel.has(String(i.item)) ? 'checked' : ''} ${bloq ? 'disabled' : ''}></td>
         <td>${esc(i.item)}</td><td title="${esc(i.descricao)}">${esc(resumirDescricao(i.descricao, 200))}${bloq ? `<br><small class="bloq">${esc(bloq)}</small>` : ''}</td><td>${esc(i.fornecedor_nome || '—')}<br><small>${esc(i.fornecedor_cnpj || '')}</small></td>
-        <td class="num">${i.valor_unitario != null ? brlNum(i.valor_unitario) : '—'}</td><td class="num">${esc(i.qtd_saldo ?? '—')}</td><td>${esc(i.status || '')}<br><small>${fmtData(i.vigencia_fim)}</small></td></tr>`;
+        <td class="num">${ehDesconto(i) && i.valor_liquido ? `${esc(String(i.valor_liquido).replace('.', ','))}<br><small>−${esc(String(i.percentual_desconto ?? '?').replace('.', ','))}% s/ R$ 1,00</small>` : (i.valor_unitario != null ? brlNum(i.valor_unitario) : '—')}</td><td class="num">${esc(i.qtd_saldo ?? '—')}</td><td>${esc(i.status || '')}<br><small>${fmtData(i.vigencia_fim)}</small></td></tr>`;
     }).join('') || '<tr><td colspan="7">Nenhum item.</td></tr>';
     atualizarBarra();
   };
@@ -2308,6 +2308,10 @@ async function abrirItensPregao() {
   });
   dlg.showModal();
   $('#filtro-itens').focus();
+}
+// Ata por maior desconto: critério do PNCP; base antiga sem critério cai no sinal R$ 1,00.
+function ehDesconto(i) {
+  return i.criterio ? i.criterio === 'Maior desconto' : (i.valor_unitario === '1' || i.valor_unitario === '1.00');
 }
 function adicionarItensAta(itens) {
   const st = estados.requisicao;
@@ -2331,9 +2335,10 @@ function adicionarItensAta(itens) {
       _descCompleta: i.descricao,
       und: 'Und',
       qtde: '',
-      valor_unit: String(i.valor_unitario ?? '').replace('.', ','),
+      // Maior desconto: já vem o preço líquido do PNCP (ex.: 0,95); sem ele, o 1,00 da ata.
+      valor_unit: String((ehDesconto(i) && i.valor_liquido) ? i.valor_liquido : (i.valor_unitario ?? '')).replace('.', ','),
       _ata: true,
-      _desconto: i.valor_unitario === '1',
+      _desconto: ehDesconto(i),
       _saldo: i.qtd_saldo,
     });
     novos++;
@@ -2930,7 +2935,7 @@ async function montarContratos() {
       <header class="cabecalho-contratos">
         <div class="cabecalho-contratos-info">
           <h2>📋 Contratos Administrativos Vigentes · BCMS</h2>
-          <p>Instrumentos contratuais formalizados e vigentes na <strong>UASG 160329</strong> (Batalhão Central de Manutenção e Suprimento) · Fonte oficial: <code>Contratos.gov.br</code></p>
+          <p>Instrumentos contratuais formalizados e vigentes na <strong>UASG 160329</strong> (Batalhão Central de Manutenção e Suprimento) · Fonte oficial: <code>Contratos.gov.br</code> <span id="contratos-posicao"></span></p>
         </div>
         <div class="cabecalho-contratos-acoes">
           <button type="button" class="btn btn-topo-contratos" id="btn-recarregar-contratos">🔄 Recarregar</button>
@@ -2942,7 +2947,7 @@ async function montarContratos() {
           <div class="card-metrica-icone" aria-hidden="true">📜</div>
           <div class="card-metrica-dados">
             <span class="card-metrica-rotulo">Contratos Vigentes</span>
-            <strong class="card-metrica-valor" id="met-total-contratos">24</strong>
+            <strong class="card-metrica-valor" id="met-total-contratos">—</strong>
             <small class="card-metrica-sub">100% regulares no Contratos.gov.br</small>
           </div>
         </div>
@@ -2950,23 +2955,23 @@ async function montarContratos() {
           <div class="card-metrica-icone" aria-hidden="true">💰</div>
           <div class="card-metrica-dados">
             <span class="card-metrica-rotulo">Valor Global Total</span>
-            <strong class="card-metrica-valor" id="met-valor-global">R$ 6.275.335,94</strong>
+            <strong class="card-metrica-valor" id="met-valor-global">—</strong>
             <small class="card-metrica-sub">Compromisso total contratado</small>
           </div>
         </div>
         <div class="card-metrica">
           <div class="card-metrica-icone" aria-hidden="true">🛒</div>
           <div class="card-metrica-dados">
-            <span class="card-metrica-rotulo">Compras de Peças</span>
-            <strong class="card-metrica-valor" id="met-total-compras">7 contratos</strong>
-            <small class="card-metrica-sub">Agrale Marruá & Vtr Cascavel</small>
+            <span class="card-metrica-rotulo">Compras (Peças & Viaturas)</span>
+            <strong class="card-metrica-valor" id="met-total-compras">—</strong>
+            <small class="card-metrica-sub">Agrale Marruá, Cascavel & Viaturas</small>
           </div>
         </div>
         <div class="card-metrica">
           <div class="card-metrica-icone" aria-hidden="true">🛠️</div>
           <div class="card-metrica-dados">
             <span class="card-metrica-rotulo">Serviços, TIC & Concessões</span>
-            <strong class="card-metrica-valor" id="met-total-servicos">17 contratos</strong>
+            <strong class="card-metrica-valor" id="met-total-servicos">—</strong>
             <small class="card-metrica-sub">Telefonia, Saneamento, Energia, etc.</small>
           </div>
         </div>
@@ -2975,15 +2980,10 @@ async function montarContratos() {
       <div class="barra-filtros-contratos">
         <div class="busca-contratos-wrap">
           <label for="busca-contratos-input" class="sr-only">Pesquisar contratos</label>
-          <input id="busca-contratos-input" type="search" placeholder="🔍 Pesquisar por número (ex: 05/2024), favorecido, CNPJ, objeto (telefonia, peças, viatura, energia), processo NUP..." autocomplete="off">
+          <input id="busca-contratos-input" type="search" placeholder="🔍 Pesquisar por número (ex: 13/2026), favorecido, CNPJ, objeto (telefonia, peças, viatura, energia), processo NUP..." autocomplete="off">
         </div>
         <div class="chips-filtros-cat" id="filtros-cat-contratos" role="group" aria-label="Filtrar por categoria">
-          <button type="button" class="btn-filtro-cat ativo" data-cat="">Todos (24)</button>
-          <button type="button" class="btn-filtro-cat" data-cat="Compras">Compras / Peças (7)</button>
-          <button type="button" class="btn-filtro-cat" data-cat="Serviços">Serviços (13)</button>
-          <button type="button" class="btn-filtro-cat" data-cat="Informática (TIC)">Informática / TIC (2)</button>
-          <button type="button" class="btn-filtro-cat" data-cat="Serviços de Engenharia">Engenharia (1)</button>
-          <button type="button" class="btn-filtro-cat" data-cat="Cessão">Cessão Cantina (1)</button>
+          <button type="button" class="btn-filtro-cat ativo" data-cat="">Todos</button>
         </div>
       </div>
 
@@ -2991,17 +2991,66 @@ async function montarContratos() {
     </section>
   `;
 
+  function rotuloCategoriaChip(cat) {
+    const mapa = {
+      'Compras': 'Compras / Peças e Viaturas',
+      'Serviços': 'Serviços',
+      'Informática (TIC)': 'Informática / TIC',
+      'Serviços de Engenharia': 'Engenharia',
+      'Cessão': 'Cessão Cantina',
+    };
+    return mapa[cat] || cat;
+  }
+
+  function renderChipsCategorias(lista) {
+    const wrap = $('#filtros-cat-contratos');
+    if (!wrap) return;
+    const contagens = new Map();
+    for (const c of lista) {
+      const k = (c.categoria || 'Outros').trim();
+      contagens.set(k, (contagens.get(k) || 0) + 1);
+    }
+    const ordemBase = ['Compras', 'Serviços', 'Informática (TIC)', 'Serviços de Engenharia', 'Cessão'];
+    const extras = [...contagens.keys()].filter((k) => !ordemBase.includes(k)).sort();
+    const categorias = [...ordemBase.filter((k) => contagens.has(k)), ...extras];
+    if (filtroCatContratos && !contagens.has(filtroCatContratos)) {
+      filtroCatContratos = '';
+    }
+    const botoes = [
+      `<button type="button" class="btn-filtro-cat${!filtroCatContratos ? ' ativo' : ''}" data-cat="">Todos (${lista.length})</button>`,
+      ...categorias.map((k) =>
+        `<button type="button" class="btn-filtro-cat${filtroCatContratos === k ? ' ativo' : ''}" data-cat="${esc(k)}">${esc(rotuloCategoriaChip(k))} (${contagens.get(k)})</button>`
+      ),
+    ];
+    wrap.innerHTML = botoes.join('');
+  }
+
   async function atualizarTabela(forcar = false) {
     try {
       const { resumo, lista } = await carregarDadosContratos(forcar);
-      $('#met-total-contratos').textContent = String(resumo.total || lista.length);
-      $('#met-valor-global').textContent = resumo.total_valor_global_brl || 'R$ 6.275.335,94';
+      const totalContratos = resumo.total || lista.length;
+      const qtdCompras = lista.filter((c) => norm(c.categoria) === 'compras').length;
+      const qtdOutros = lista.length - qtdCompras;
+
+      $('#met-total-contratos').textContent = String(totalContratos);
+      const badgeAba = $('#badge-total-contratos');
+      if (badgeAba) badgeAba.textContent = String(totalContratos);
+      $('#met-valor-global').textContent = resumo.total_valor_global_brl || 'R$ 0,00';
+      $('#met-total-compras').textContent = `${qtdCompras} contrato${qtdCompras === 1 ? '' : 's'}`;
+      $('#met-total-servicos').textContent = `${qtdOutros} contrato${qtdOutros === 1 ? '' : 's'}`;
+      const posEl = $('#contratos-posicao');
+      if (posEl && resumo.posicao) {
+        const pIso = String(resumo.posicao);
+        const mPos = pIso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        posEl.textContent = `· Posição: ${mPos ? `${mPos[3]}/${mPos[2]}/${mPos[1]}` : pIso}`;
+      }
+      renderChipsCategorias(lista);
 
       const q = norm(buscaContratosTermo);
       const cat = norm(filtroCatContratos);
 
       const filtrados = lista.filter((c) => {
-        if (cat && !norm(c.categoria).includes(cat) && !norm(c.objeto_tipo).includes(cat)) {
+        if (cat && norm(c.categoria) !== cat && norm(c.objeto_tipo) !== cat) {
           return false;
         }
         if (!q) return true;
@@ -3127,15 +3176,15 @@ async function montarContratos() {
     };
   }
 
-  const btnsCat = $$('.btn-filtro-cat', form);
-  btnsCat.forEach((b) => {
-    b.onclick = () => {
-      btnsCat.forEach((x) => x.classList.remove('ativo'));
-      b.classList.add('ativo');
+  const filtrosWrap = $('#filtros-cat-contratos');
+  if (filtrosWrap) {
+    filtrosWrap.addEventListener('click', (ev) => {
+      const b = ev.target.closest('.btn-filtro-cat');
+      if (!b) return;
       filtroCatContratos = b.dataset.cat || '';
       atualizarTabela(false);
-    };
-  });
+    });
+  }
 
   $('#btn-recarregar-contratos')?.addEventListener('click', () => atualizarTabela(true));
 
@@ -4615,7 +4664,41 @@ async function iniciar() {
   });
 
   atualizarBadgeTramitacao();
+  aplicarPrefillDaUrl();
   montar(); validar();
+}
+
+function aplicarPrefillDaUrl() {
+  try {
+    const h = String(window.location.hash || '').replace(/^#/, '');
+    if (!h) return;
+    const params = new URLSearchParams(h);
+    const enc = params.get('prefill') || (h.startsWith('prefill=') ? h.slice(8) : '');
+    if (!enc) return;
+    let b64 = enc.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    if (!payload || !['requisicao', 'reforco', 'anulacao'].includes(payload.tipo)) return;
+
+    const alvoTipo = payload.tipo;
+    const base = estadoInicial(alvoTipo);
+    estados[alvoTipo] = mesclar(base, payload.estado || {});
+    if (alvoTipo === 'requisicao' && Array.isArray(estados.requisicao.fontes) && estados.requisicao.fontes.length) {
+      estados.requisicao.fonte = estados.requisicao.fontes[0];
+    }
+    tipo = alvoTipo;
+    $$('.aba').forEach((a) => a.setAttribute('aria-selected', String(a.dataset.tipo === alvoTipo)));
+    limpar();
+    _hashForn = _hashAdesao = _hashEmp = _hashPca = '';
+    salvarRascunho();
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    toast('Dados pré-preenchidos a partir do Acervo Digital BCMS!');
+  } catch (err) {
+    console.warn('Falha ao aplicar prefill da URL:', err);
+  }
 }
 iniciar();
 

@@ -278,7 +278,16 @@ def montar_requisicao(norm: dict) -> dict:
     ugg = lic["ugg"]
     pars: list[str] = []
     blocos = norm.get("licitacoes") or []
-    if len(blocos) > 1:  # vários pregões na mesma requisição: cada um com o seu tipo de unidade, gerenciadora e OM
+    so_dispensas = len(blocos) > 1 and all(b["licitacao"]["modalidade"] == "DISPENSA" for b in blocos)
+    if so_dispensas:  # várias dispensas da própria UG: uma frase só, cada dispensa com o seu fundamento
+        partes = [_frase_licitacao(b["licitacao"]) for b in blocos]
+        lista = ", ".join(partes[:-1]) + " e " + partes[-1]
+        abertura = (
+            f"1. Nos termos do {IG_1202}, solicito autorização para {_b(obj_txt)}, por meio das dispensas de licitação {lista}, "
+            f"da UASG {_b(ugg)} – {_b(om)}, conforme os blocos abaixo (cada dispensa com os seus itens e fornecedores), a fim de "
+            f"atender à necessidade de {_e(necessidade)} do Batalhão Central de Manutenção e Suprimento."
+        )
+    elif len(blocos) > 1:  # vários pregões na mesma requisição: cada um com o seu tipo de unidade, gerenciadora e OM
         def _tipo_de(l: dict) -> str:
             return next((t["frase"] for t in config.catalogos()["tipos_unidade"] if t["id"] == l["tipo_unidade"]), pendente("tipo de unidade"))
         partes = [f"como {_b(_tipo_de(b['licitacao']))}, do {_frase_licitacao(b['licitacao'])}, da UASG {_b(b['licitacao']['ugg'])} – "
@@ -297,7 +306,7 @@ def montar_requisicao(norm: dict) -> dict:
     else:
         abertura = (
             f"1. Nos termos do {IG_1202}, solicito autorização para {_b(obj_txt)}, como {_b(tipo_frase)}, "
-            f"do {_frase_licitacao(lic)}, da UASG {_b(ugg)} – {_b(om)}, a fim de atender à necessidade de {_e(necessidade)} "
+            f"{'da' if lic['modalidade'] in ('DISPENSA', 'INEXIGIBILIDADE') else 'do'} {_frase_licitacao(lic)}, da UASG {_b(ugg)} – {_b(om)}, a fim de atender à necessidade de {_e(necessidade)} "
             f"do Batalhão Central de Manutenção e Suprimento."
         )
     responsabilidade = ("A requisição importa a responsabilidade da autoridade requisitante "
@@ -384,7 +393,8 @@ def montar_requisicao(norm: dict) -> dict:
             tabs_b = _tabela_itens(b["fornecedores"], lim_desc)
             if tabs_b:
                 l_b = b["licitacao"]
-                tabs_b[0]["pregao"] = f"PREGÃO Nº {l_b['numero']} – UASG {l_b['ugg']} – {(l_b.get('nome_om') or '').upper()}"
+                rot_b = {"DISPENSA": "DISPENSA", "INEXIGIBILIDADE": "INEXIGIBILIDADE", "CONTRATO": "CONTRATO"}.get(l_b["modalidade"], "PREGÃO")
+                tabs_b[0]["pregao"] = f"{rot_b} Nº {l_b['numero']} – UASG {l_b['ugg']} – {(l_b.get('nome_om') or '').upper()}"
             tabelas += tabs_b
     else:
         tabelas = _tabela_itens(norm["fornecedores"], lim_desc)

@@ -881,7 +881,18 @@ def _avaliar_itens_requisicao(av: Avaliacao, d: dict, lic: dict | None, fonte: d
                         except ErroFormato:
                             pass
                     ref_vu = Decimal(ref["valor_unitario"]) if ref.get("valor_unitario") not in (None, "None") else None
-                    if vu is not None and ref_vu is not None:
+                    # Do PNCP via robô (12/2026): preço homologado líquido em ata por maior desconto.
+                    ref_liq = Decimal(ref["valor_liquido"]) if ref.get("valor_liquido") not in (None, "None") else None
+                    ref_desc = ref.get("percentual_desconto")
+                    if vu is not None and ref.get("criterio") == "Maior desconto" and ref_liq is not None:
+                        # Ata por maior desconto com o líquido do PNCP. A ata pode registrar
+                        # R$ 1,00 (unidade de valor) OU o valor estimado (153149 90011/2025:
+                        # ata 0,38, homologado 0,1102). As regras de baixo não servem aqui.
+                        # TODO(human): validar o valor unitário digitado (vu) contra o
+                        # líquido homologado (ref_liq), com ref_vu (ata) e ref_desc (%) à mão.
+                        # Use av.erro / av.alerta / av.info como nas regras abaixo.
+                        pass
+                    elif vu is not None and ref_vu is not None:
                         if ref_vu == Decimal(1):
                             # ata por MAIOR DESCONTO: o item é registrado a R$ 1,00 (unidade de valor) e o preço do
                             # empenho é o da tabela menos o desconto da proposta (ex.: 0,9500 = 5% de desconto)
@@ -1152,19 +1163,27 @@ def avaliar_requisicao(d: dict) -> Avaliacao:
         itens_cat_todos = list(av.norm.get("itens_catalogo", []))
         for k, ex in enumerate(e for e in extras if isinstance(e, dict)):
             prefixo = f"licitacoes_extras[{k}]"
-            sub = {**d, "licitacao": ex.get("licitacao") or {}, "fornecedores": ex.get("fornecedores") or [],
+            sub = {**d, "modalidade": ex.get("modalidade") or d.get("modalidade"),
+                   "licitacao": ex.get("licitacao") or {}, "fornecedores": ex.get("fornecedores") or [],
                    "licitacoes_extras": [], "adesao": None, "total_informado": None}
             sub_av = avaliar_requisicao(sub)
             lic_x = sub_av.norm.get("licitacao")
-            rotulo = f"[Pregão {lic_x['numero']} · UASG {lic_x['ugg']}] " if lic_x else f"[Pregão adicional {k + 1}] "
+            if lic_x and lic_x.get("modalidade") == "DISPENSA":
+                rotulo = f"[Dispensa {lic_x['numero']}] "
+            else:
+                rotulo = f"[Pregão {lic_x['numero']} · UASG {lic_x['ugg']}] " if lic_x else f"[Bloco adicional {k + 1}] "
             for a in sub_av.achados:  # cabeçalho, NC, PCA e saldo da NC já foram conferidos no bloco principal
                 if a.campo.startswith(("licitacao", "fornecedores")):
                     av.achados.append(Achado(a.nivel, a.codigo, f"{prefixo}.{a.campo}", rotulo + a.mensagem, a.base_legal, a.acao,
                                              a.de, a.para))
-            if lic_x and (lic_x.get("modalidade") != "PREGAO" or lic_x.get("tipo_unidade") == "NAO_PARTICIPANTE"):
+            # Dispensas da própria UG podem ir juntas (uma requisição, um bloco por dispensa: pedido do setor em 03/12/2026),
+            # desde que o bloco principal também seja dispensa. Misturar dispensa com pregão, adesão ou contrato continua vedado.
+            dispensa_ok = lic_x and lic_x.get("modalidade") == "DISPENSA" and (lic or {}).get("modalidade") == "DISPENSA"
+            if lic_x and not dispensa_ok and (lic_x.get("modalidade") != "PREGAO" or lic_x.get("tipo_unidade") == "NAO_PARTICIPANTE"
+                                              or (lic or {}).get("modalidade") != "PREGAO"):
                 av.erro("PREGAO_ADICIONAL_NAO_SUPORTADO", f"{prefixo}.licitacao",
-                        rotulo + "Pregão adicional só aceita ata como unidade gerenciadora ou participante. Adesão (carona), dispensa e contrato "
-                        "exigem requisição própria.")
+                        rotulo + "Bloco adicional só aceita ata como unidade gerenciadora ou participante (com pregão no bloco principal) "
+                        "ou dispensa da própria UG (com dispensa no bloco principal). Adesão (carona) e contrato exigem requisição própria.")
             forn_x = sub_av.norm.get("fornecedores") or []
             if lic_x and forn_x:
                 blocos_norm.append({"licitacao": lic_x, "fornecedores": forn_x})

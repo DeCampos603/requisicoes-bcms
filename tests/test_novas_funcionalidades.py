@@ -302,12 +302,19 @@ def test_api_contratos():
     assert res_busca.status_code == 200
     assert len(res_busca.json()) >= 1
 
+    # Novos contratos vigentes (12/2026 e 13/2026) presentes e encerrados (08/2025, 11/2025) removidos
+    numeros = {c["numero"] for c in contratos}
+    assert "12/2026" in numeros and "13/2026" in numeros
+    assert "08/2025" not in numeros and "11/2025" not in numeros
+
     # Resumo
     res_resumo = client.get("/api/contratos/resumo")
     assert res_resumo.status_code == 200
     dados_resumo = res_resumo.json()
-    assert dados_resumo["total"] == 24
-    assert "6.275.335,94" in dados_resumo["total_valor_global_brl"]
+    assert dados_resumo["total"] == len(contratos) == 24
+    soma_global = sum(Decimal(str(c["valor_global"])) for c in contratos)
+    assert Decimal(str(dados_resumo["total_valor_global"])) == soma_global
+    assert "7.944.171,57" in dados_resumo["total_valor_global_brl"]
 
     # Detalhe por número
     res_det = client.get("/api/contrato?numero=05/2024")

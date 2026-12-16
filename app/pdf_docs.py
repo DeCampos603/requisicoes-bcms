@@ -351,7 +351,7 @@ def _tabela_credito(tab: dict, estilos: dict, largura: float) -> Table:
             p_th("PLANO INTERNO (PI)"),
             p_th("PTRES"),
             p_th("UGR"),
-            p_th("CRÉDITO DISP."),
+            p_th(tab.get("rotulo_valor") or "CRÉDITO DISP."),
         ]
         dados = [cab]
         for r in tab["linhas"]:

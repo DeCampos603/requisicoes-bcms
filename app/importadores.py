@@ -463,6 +463,11 @@ def _num(v) -> Decimal | None:
         return None
 
 
+def _txt_ou_none(v) -> str | None:
+    s = str(v or "").strip()
+    return s if s and s.lower() not in ("nan", "none") else None
+
+
 def _data_br(v) -> str | None:
     if v is None:
         return None
@@ -539,6 +544,11 @@ def importar_pregoes(xlsx: Path | None = None, progresso: Progresso = print) -> 
             "vigencia_fim": _data_br(g(r, "Fim Vig Ata")),
             "status": str(g(r, "Status_Ata") or "").strip() or None,
             "valor_unitario": str(_num(g(r, "Val. Unitário"))) if _num(g(r, "Val. Unitário")) is not None else None,
+            # Do PNCP (robô, colunas novas em 12/2026). Em maior desconto o
+            # valor_unitario continua 1,00 (valor da ata) e o líquido é o preço de empenho.
+            "criterio": _txt_ou_none(g(r, "Criterio_Julgamento")),
+            "percentual_desconto": str(_num(g(r, "Percentual_Desconto"))) if _num(g(r, "Percentual_Desconto")) is not None else None,
+            "valor_liquido": str(_num(g(r, "Val_Unitario_Liquido"))) if _num(g(r, "Val_Unitario_Liquido")) is not None else None,
             "qtd_homologada": str(_num(g(r, "Qtd Homologada"))) if _num(g(r, "Qtd Homologada")) is not None else None,
             "qtd_autorizada": str(_num(g(r, "Qtd. Autorizada"))) if _num(g(r, "Qtd. Autorizada")) is not None else None,
             "qtd_saldo": str(_num(g(r, "Qtd. Saldo"))) if _num(g(r, "Qtd. Saldo")) is not None else None,
