@@ -1,0 +1,118 @@
+/* BCMS · Requisições de Empenho · apelidos de paleta (Fase B — provisório)
+   Redireciona as variáveis legadas de static/styles.css para os tokens ui/v1
+   ("Petróleo e mostarda") usando especificidade 0,2,1 (vence :root[data-theme="dark"]
+   0,2,0 sem !important). Removido na Fase C quando styles.css migrar direto para ui/v1. */
+
+html:root,
+html:root[data-theme] {
+  color-scheme: light dark;
+
+  /* Superfícies e texto (60%) */
+  --bg: var(--bcms-bg);
+  --surface: var(--bcms-superficie);
+  --surface-2: var(--bcms-superficie-2);
+  --surface-3: light-dark(#dbe4e3, #1f4546);
+  --text: var(--bcms-texto);
+  --muted: var(--bcms-texto-2);
+  --line: var(--bcms-linha);
+  --line-light: light-dark(#e3eae9, #1f3c3d);
+
+  /* Petróleo (30%) */
+  --primary: var(--bcms-pri);
+  --primary-hover: light-dark(#0b2f30, #73dcde);
+  --primary-active: light-dark(#082324, #3ab9bc);
+  --primary-ink: var(--bcms-pri-texto);
+  --primary-soft: var(--bcms-pri-suave);
+  --topo: var(--bcms-topo);
+  --topo-ink: var(--bcms-topo-texto);
+  --topo-chip: light-dark(#174c4d, #163233);
+
+  /* Mostarda (10%) */
+  --accent: light-dark(#7d5800, #f2c13b);
+  --ouro: var(--bcms-destaque);
+  --ouro-soft: light-dark(#fdf3d1, #31270d);
+
+  /* Estados semânticos (AA nos dois modos) */
+  --erro: var(--bcms-perigo);
+  --erro-bg: var(--bcms-perigo-bg);
+  --alerta: var(--bcms-alerta);
+  --alerta-bg: var(--bcms-alerta-bg);
+  --ok: var(--bcms-ok);
+  --ok-bg: var(--bcms-ok-bg);
+  --info: light-dark(#0f4f6b, #74c9e8);
+  --info-bg: light-dark(#e0f0f5, #12313e);
+  --focus: var(--bcms-foco);
+
+  /* Apelidos legados usados em trechos inline de app.js */
+  --cor-primaria: var(--bcms-pri);
+  --cor-erro: var(--bcms-perigo);
+  --cor-sucesso: var(--bcms-ok);
+  --text-sec: var(--bcms-texto-2);
+
+  /* Status canônicos da requisição (light-dark, contraste >= 4.5:1) */
+  --status-rascunho: light-dark(#475569, #cbd5e1);
+  --status-rascunho-bg: light-dark(#edf2f5, #1e2d33);
+  --status-enviada: light-dark(#0369a1, #7dd3fc);
+  --status-enviada-bg: light-dark(#e0f2fe, #0c354d);
+  --status-analise: light-dark(#8a4b00, #fbbf24);
+  --status-analise-bg: light-dark(#fef3c7, #3b2308);
+  --status-aprovada: light-dark(#047857, #5eead4);
+  --status-aprovada-bg: light-dark(#d1fae5, #0a362c);
+  --status-atendida: light-dark(#166534, #6ee7b7);
+  --status-atendida-bg: light-dark(#dcfce7, #113521);
+  --status-recusada: light-dark(#b91c1c, #fca5a5);
+  --status-recusada-bg: light-dark(#fee2e2, #3f1414);
+
+  /* Badges semafóricos de SLA (light-dark, contraste >= 4.5:1) */
+  --sla-verde: light-dark(#166534, #6ee7b7);
+  --sla-verde-bg: light-dark(#dcfce7, #113521);
+  --sla-verde-border: light-dark(#86efac, #247348);
+  --sla-amarelo: light-dark(#854d0e, #fde047);
+  --sla-amarelo-bg: light-dark(#fef9c3, #3a2908);
+  --sla-amarelo-border: light-dark(#eab308, #a16207);
+  --sla-vermelho: light-dark(#b91c1c, #fca5a5);
+  --sla-vermelho-bg: light-dark(#fee2e2, #3f1414);
+  --sla-vermelho-border: light-dark(#fca5a5, #b91c1c);
+
+  /* Tipografia local Inter da ui/v1 */
+  --font: var(--bcms-fonte);
+  --mono: var(--bcms-mono);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+/* Protege o botão circular .bcms-tema-botao contra regras genéricas de button em styles.css */
+.topo .bcms-tema-botao {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.38);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--bcms-topo-texto);
+  flex: none;
+}
+.topo .bcms-tema-botao:hover:not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]) {
+  background: rgb(255 255 255 / 0.12);
+  border-color: var(--bcms-destaque);
+}
+.topo .bcms-tema-botao:focus-visible {
+  outline: 3px solid var(--bcms-destaque);
+  outline-offset: 3px;
+  border-radius: 50%;
+}
+
+/* Desliga desfoques legados na Fase B */
+.stepper-cognitivo,
+.wizard-barra-acoes,
+.dlg-bottom-sheet::backdrop {
+  backdrop-filter: none;
+}

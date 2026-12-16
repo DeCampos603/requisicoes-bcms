@@ -9,13 +9,21 @@
   <meta name="color-scheme" content="light dark">
   <script src="/static/ui/v1/bcms-tema-inicio.js"></script>
   <script src="/static/ui/ponte/bcms-ponte-legado.js"></script>
-  <meta name="theme-color" content="#10303f" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0a1419" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0f3d3e" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#081415" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="/static/img/brasao-bcms-64.png">
-  <link rel="stylesheet" href="/static/styles.css?v=2.2.3">
+  <link rel="preload" href="/static/ui/v1/fontes/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/ui/v1/fontes/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/ui/v1/fontes/Inter-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/ui/v1/bcms-tokens.css">
+  <link rel="stylesheet" href="/static/ui/v1/bcms-base.css">
+  <link rel="stylesheet" href="/static/styles.css?v=2.3.0">
+  <link rel="stylesheet" href="/static/ui/ponte/apelidos-reqemp.css">
   <script src="/static/ui/v1/bcms-tema.js" defer></script>
 </head>
 <body>
+  <a class="bcms-pular" href="#painel-form">Pular para o conteúdo principal</a>
   <header class="topo">
     <div class="marca">
       <img src="/static/img/brasao-bcms.png" alt="Brasão do Batalhão Central de Manutenção e Suprimento" width="43" height="60">
@@ -29,7 +37,16 @@
       </div>
       <button type="button" class="btn-topo btn-limpar-topo" id="btn-limpar-requisicao" title="Limpar todos os campos do formulário atual e começar um novo preenchimento do zero">🗑️ Limpar / Novo</button>
       <button type="button" class="btn-topo" id="btn-autoridades" title="Configurar Ordenador de Despesas e Fiscal Administrativo">Autoridades (OD / Fiscal)</button>
-      <button type="button" class="btn-topo" id="btn-tema" data-bcms-tema title="Alternar entre tema claro e escuro">Alternar tema</button>
+      <button type="button" class="bcms-tema-botao" id="btn-tema" data-bcms-tema title="Alternar entre tema claro e escuro">
+        <span class="so-claro">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <span class="bcms-vh">Usar tema escuro</span>
+        </span>
+        <span class="so-escuro">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+          <span class="bcms-vh">Usar tema claro</span>
+        </span>
+      </button>
       <button type="button" class="btn-topo" id="btn-atualizar" title="Reimporta NE, NC, saldos de crédito, pregões e PCA do repositório">Atualizar dados</button>
     </div>
   </header>
@@ -98,9 +115,9 @@
         <div class="card-autor">
           <div class="autor-icone" aria-hidden="true">🎖️</div>
           <div class="autor-info">
-            <span class="autor-rotulo">Desenvolvido por:</span>
-            <strong class="autor-nome">3º Sgt Alexandre DE CAMPOS Bunn Junior</strong>
-            <span class="autor-cargo">Engenharia de Software & Automação de Processos</span>
+            <span class="autor-rotulo">Autoria institucional</span>
+            <strong class="autor-nome">Desenvolvido por 3º Sgt De Campos, Aux SALC</strong>
+            <span class="autor-cargo">Seção de Aquisições, Licitações e Contratos · BCMS</span>
           </div>
         </div>
         <p class="rodape-desc">
@@ -113,7 +130,7 @@
         <h4>🏛️ Unidade Militar</h4>
         <ul class="lista-rodape">
           <li><strong>Organização:</strong> Batalhão Central de Manutenção e Suprimento</li>
-          <li><strong>Comando Superior:</strong> COLOG / Ba Ap Log do Exército</li>
+          <li><strong>Comando Superior:</strong> COLOG / Ba Ap Log</li>
           <li><strong>UASG Principal:</strong> <code>160329</code> (Recursos OGU)</li>
           <li><strong>UG Vinculada:</strong> <code>167329</code> (Fundo do Exército - FEx)</li>
           <li><strong>Guarnição:</strong> Rio de Janeiro - RJ</li>
@@ -165,12 +182,12 @@
       <div class="rodape-base-esquerda">
         <span>© 2026 Batalhão Central de Manutenção e Suprimento · Exército Brasileiro</span>
         <span class="divisor" aria-hidden="true">·</span>
-        <span>Todos os direitos reservados</span>
+        <span>Desenvolvido por 3º Sgt De Campos, Aux SALC</span>
       </div>
       <div class="rodape-base-direita">
         <span class="badge-tecnica">WCAG 2.2 AA</span>
-        <span class="badge-tecnica">FastAPI + Cloud Run</span>
-        <span class="badge-tecnica">v2.2.0</span>
+        <span class="badge-tecnica">Base visual ui/v1</span>
+        <span class="badge-tecnica">v2.3.0</span>
       </div>
     </div>
   </footer>
