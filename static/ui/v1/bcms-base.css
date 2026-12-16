@@ -1,0 +1,350 @@
+/* BCMS · base visual ui/v1 · componentes
+   Depende de bcms-tokens.css. Prefixo .bcms- para não colidir com o CSS de cada sistema. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bcms-bg);
+  color: var(--bcms-texto);
+  font: 400 var(--bcms-t-md) / 1.55 var(--bcms-fonte);
+  font-feature-settings: "tnum" 1, "cv11" 1;
+  overflow-x: clip;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.15;
+  margin: 0;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--bcms-pri);
+  text-underline-offset: 0.2em;
+  transition: text-decoration-thickness var(--bcms-rapido) ease-out;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--bcms-foco);
+  outline-offset: 3px;
+}
+
+/* ---------- Acessibilidade ---------- */
+.bcms-vh {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.bcms-pular {
+  position: absolute;
+  inset-block-start: var(--bcms-e-2);
+  inset-inline-start: var(--bcms-e-2);
+  z-index: 100;
+  padding: var(--bcms-e-2) var(--bcms-e-4);
+  border-radius: var(--bcms-raio-sm);
+  background: var(--bcms-destaque);
+  color: var(--bcms-destaque-texto);
+  font-weight: 600;
+  translate: 0 -200%;
+}
+.bcms-pular:focus-visible {
+  translate: 0 0;
+}
+
+/* ---------- Botões ---------- */
+.bcms-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--bcms-e-2);
+  min-height: 44px;
+  padding: 0 var(--bcms-e-4);
+  border: 1px solid var(--bcms-linha);
+  border-radius: var(--bcms-raio-sm);
+  background: var(--bcms-superficie);
+  color: var(--bcms-texto);
+  font: 600 var(--bcms-t-md) / 1 var(--bcms-fonte);
+  cursor: pointer;
+  transition:
+    background-color var(--bcms-rapido) ease-out,
+    border-color var(--bcms-rapido) ease-out,
+    scale var(--bcms-rapido) ease-out;
+}
+.bcms-btn:hover {
+  border-color: var(--bcms-pri);
+}
+.bcms-btn:active {
+  scale: 0.97;
+}
+.bcms-btn--principal {
+  border-color: transparent;
+  background: var(--bcms-destaque);
+  color: var(--bcms-destaque-texto);
+}
+.bcms-btn--principal:hover {
+  border-color: var(--bcms-destaque-texto);
+}
+
+/* ---------- Campos (16 px: o iOS não dá zoom ao focar) ---------- */
+.bcms-campo {
+  display: grid;
+  gap: var(--bcms-e-1);
+}
+.bcms-campo > label {
+  font-size: var(--bcms-t-sm);
+  font-weight: 600;
+  color: var(--bcms-texto-2);
+}
+.bcms-entrada {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--bcms-e-3);
+  border: 1px solid var(--bcms-linha);
+  border-radius: var(--bcms-raio-sm);
+  background: var(--bcms-superficie);
+  color: var(--bcms-texto);
+  font: 400 1rem / 1.4 var(--bcms-fonte);
+  transition: border-color var(--bcms-rapido) ease-out;
+}
+.bcms-entrada:hover {
+  border-color: var(--bcms-texto-2);
+}
+.bcms-entrada::placeholder {
+  color: var(--bcms-texto-2);
+}
+.bcms-campo:has(.bcms-entrada:user-invalid) > .bcms-entrada {
+  border-color: var(--bcms-perigo);
+}
+.bcms-erro {
+  font-size: var(--bcms-t-sm);
+  color: var(--bcms-perigo);
+}
+
+/* ---------- Selos de estado (cor + ponto: a cor nunca é o único sinal, o texto diz o estado) ---------- */
+.bcms-selo {
+  --cor: var(--bcms-texto-2);
+  --fundo: var(--bcms-superficie-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--bcms-e-2);
+  min-height: 28px;
+  padding: 0 var(--bcms-e-3);
+  border-radius: var(--bcms-raio-pilula);
+  background: var(--fundo);
+  color: var(--cor);
+  font-size: var(--bcms-t-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bcms-selo::before {
+  content: "";
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.bcms-selo[data-estado="ok"] {
+  --cor: var(--bcms-ok);
+  --fundo: var(--bcms-ok-bg);
+}
+.bcms-selo[data-estado="alerta"] {
+  --cor: var(--bcms-alerta);
+  --fundo: var(--bcms-alerta-bg);
+}
+.bcms-selo[data-estado="perigo"] {
+  --cor: var(--bcms-perigo);
+  --fundo: var(--bcms-perigo-bg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bcms-selo[data-estado="carregando"]::before {
+    animation: bcms-pulso 1.2s ease-in-out infinite;
+  }
+}
+@keyframes bcms-pulso {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* ---------- Esqueleto de carregamento ---------- */
+.bcms-esqueleto {
+  display: block;
+  border-radius: var(--bcms-raio-sm);
+  background: var(--bcms-superficie-2);
+  min-block-size: 1em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bcms-esqueleto {
+    animation: bcms-pulso 1.4s ease-in-out infinite;
+  }
+}
+
+/* ---------- Tabela responsiva: nenhuma coluna some no celular ---------- */
+.bcms-tabela-rolagem {
+  overflow-x: auto;
+  border: 1px solid var(--bcms-linha);
+  border-radius: var(--bcms-raio);
+  background: var(--bcms-superficie);
+}
+.bcms-tabela {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--bcms-t-sm);
+}
+.bcms-tabela :is(th, td) {
+  padding: var(--bcms-e-2) var(--bcms-e-3);
+  border-bottom: 1px solid var(--bcms-linha);
+  text-align: start;
+  vertical-align: top;
+}
+.bcms-tabela th {
+  color: var(--bcms-texto-2);
+  font-weight: 600;
+  background: var(--bcms-superficie);
+}
+.bcms-tabela :is(th, td):first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--bcms-superficie);
+  box-shadow: 1px 0 0 var(--bcms-linha);
+}
+.bcms-tabela .num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Aviso curto (toast) com entrada nativa ---------- */
+.bcms-aviso {
+  position: fixed;
+  inset-block-end: var(--bcms-e-4);
+  inset-inline: var(--bcms-e-4);
+  margin-inline: auto;
+  max-inline-size: 28rem;
+  padding: var(--bcms-e-3) var(--bcms-e-4);
+  border-radius: var(--bcms-raio-sm);
+  background: var(--bcms-texto);
+  color: var(--bcms-bg);
+  box-shadow: var(--bcms-sombra-2);
+  font-weight: 600;
+  transition:
+    opacity var(--bcms-medio) ease-out,
+    translate var(--bcms-medio) var(--bcms-saida),
+    display var(--bcms-medio);
+  transition-behavior: allow-discrete;
+}
+.bcms-aviso[hidden] {
+  display: none;
+  opacity: 0;
+}
+@starting-style {
+  .bcms-aviso {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+/* ---------- Botão de tema (dois estados: sistema e o oposto do sistema) ---------- */
+.bcms-tema-botao {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--bcms-rapido) ease-out,
+    scale var(--bcms-rapido) ease-out;
+}
+.bcms-tema-botao:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+.bcms-tema-botao:active {
+  scale: 0.94;
+}
+.bcms-tema-botao svg {
+  inline-size: 22px;
+  block-size: 22px;
+}
+.bcms-tema-botao .so-escuro {
+  display: none;
+}
+/* Mostra o ícone do tema que está na tela; o texto oculto diz o que o clique faz. */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .bcms-tema-botao .so-claro {
+  display: none;
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .bcms-tema-botao .so-escuro {
+  display: grid;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .bcms-tema-botao .so-claro {
+    display: none;
+  }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .bcms-tema-botao .so-escuro {
+    display: grid;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bcms-tema-botao svg {
+    transition: rotate var(--bcms-lento) var(--bcms-saida);
+  }
+  .bcms-tema-botao:hover svg {
+    rotate: 30deg;
+  }
+}
+
+/* Troca de tema: o novo tema se abre num círculo a partir do botão (só com View Transitions).
+   A classe limita o efeito à troca de tema; outras transições da página não herdam o círculo. */
+@media (prefers-reduced-motion: no-preference) {
+  html.bcms-trocando-tema::view-transition-old(root) {
+    animation: none;
+  }
+  html.bcms-trocando-tema::view-transition-new(root) {
+    animation: bcms-revela 520ms var(--bcms-saida);
+  }
+}
+@keyframes bcms-revela {
+  from {
+    clip-path: circle(0 at var(--bcms-vt-x, 100%) var(--bcms-vt-y, 0));
+  }
+  to {
+    clip-path: circle(150vmax at var(--bcms-vt-x, 100%) var(--bcms-vt-y, 0));
+  }
+}

@@ -1,0 +1,108 @@
+/* BCMS · base visual ui/v1 · tokens
+   Paleta "Petróleo e mostarda", escolhida em 15/12/2026 na prévia do portal.
+   Cada cor tem a versão clara e a escura dentro de light-dark(). O modo vem de
+   <meta name="color-scheme">: "light dark" segue o sistema; "light" ou "dark"
+   fixam a escolha do usuário (ver bcms-tema.js). */
+
+@font-face {
+  font-family: "Inter";
+  src: url("fontes/Inter-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fontes/Inter-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fontes/Inter-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* A base fica sempre "light dark": sem JS, a página segue o sistema. */
+  color-scheme: light dark;
+
+  /* Superfícies (60%) */
+  --bcms-bg: light-dark(#f4f6f5, #0b1a1b);
+  --bcms-superficie: light-dark(#ffffff, #112728);
+  --bcms-superficie-2: light-dark(#e8eeed, #18393a);
+  --bcms-linha: light-dark(#d2dcdb, #2a4a4b);
+
+  /* Texto */
+  --bcms-texto: light-dark(#12211f, #e8f0ef);
+  --bcms-texto-2: light-dark(#4a5a58, #a3b8b6);
+  --bcms-inativo: light-dark(#869896, #5e8283);
+
+  /* Cor principal (30%): topo, links, ícones */
+  --bcms-pri: light-dark(#0f3d3e, #4fcccf);
+  --bcms-pri-texto: light-dark(#ffffff, #061718);
+  --bcms-pri-suave: light-dark(#dcebea, #18393a);
+  --bcms-topo: light-dark(#0f3d3e, #081415);
+  --bcms-topo-texto: light-dark(#ffffff, #e8f0ef);
+  --bcms-topo-texto-2: light-dark(#a9c7c5, #a3b8b6);
+
+  /* Destaque (10%): botão principal, item ativo, detalhes. Igual nos dois modos. */
+  --bcms-destaque: #f2c13b;
+  --bcms-destaque-texto: #061718;
+
+  /* Estados */
+  --bcms-ok: light-dark(#1b6b3a, #5fd39b);
+  --bcms-ok-bg: light-dark(#e1f2e6, #12301f);
+  --bcms-alerta: light-dark(#7d4e00, #f0b46b);
+  --bcms-alerta-bg: light-dark(#fff3d0, #33230e);
+  --bcms-perigo: light-dark(#b3261e, #ff8b82);
+  --bcms-perigo-bg: light-dark(#fdeceb, #3a1512);
+
+  /* Foco: anel com pelo menos 3:1 sobre o fundo nos dois modos */
+  --bcms-foco: light-dark(#0f3d3e, #f2c13b);
+
+  /* Tipografia */
+  --bcms-fonte: "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
+  --bcms-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --bcms-t-xs: 0.8125rem;
+  --bcms-t-sm: 0.875rem;
+  --bcms-t-md: 1rem;
+  --bcms-t-lg: 1.125rem;
+  --bcms-t-xl: clamp(1.25rem, 1.05rem + 0.9vw, 1.625rem);
+  --bcms-t-2xl: clamp(1.5rem, 1.1rem + 1.9vw, 2.5rem);
+
+  /* Espaço (grade de 4 px) */
+  --bcms-e-1: 0.25rem;
+  --bcms-e-2: 0.5rem;
+  --bcms-e-3: 0.75rem;
+  --bcms-e-4: 1rem;
+  --bcms-e-5: 1.5rem;
+  --bcms-e-6: 2rem;
+  --bcms-e-7: 2.5rem;
+  --bcms-e-8: 3rem;
+
+  /* Forma */
+  --bcms-raio: 14px;
+  --bcms-raio-sm: 8px;
+  --bcms-raio-pilula: 999px;
+  --bcms-sombra-cor: light-dark(rgb(6 23 24 / 0.16), rgb(0 0 0 / 0.55));
+  --bcms-sombra-1: 0 1px 2px var(--bcms-sombra-cor);
+  --bcms-sombra-2: 0 18px 40px -18px var(--bcms-sombra-cor);
+
+  /* Movimento: só transform e opacity; tudo desliga com prefers-reduced-motion */
+  --bcms-saida: cubic-bezier(0.16, 1, 0.3, 1);
+  --bcms-rapido: 150ms;
+  --bcms-medio: 260ms;
+  --bcms-lento: 700ms;
+}
+
+/* O <meta> é só uma dica; sem estas regras o CSS acima venceria e o botão de tema não faria nada. */
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}

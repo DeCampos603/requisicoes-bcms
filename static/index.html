@@ -7,11 +7,13 @@
   <meta name="reqemp-token" content="__TOKEN__">
   <meta name="description" content="Gera DIEx de requisição, reforço e anulação de empenho do BCMS, com validação contra as bases do repositório.">
   <meta name="color-scheme" content="light dark">
+  <script src="/static/ui/v1/bcms-tema-inicio.js"></script>
+  <script src="/static/ui/ponte/bcms-ponte-legado.js"></script>
   <meta name="theme-color" content="#10303f" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0a1419" media="(prefers-color-scheme: dark)">
   <link rel="icon" type="image/png" href="/static/img/brasao-bcms-64.png">
-  <script src="/static/tema.js"></script>
   <link rel="stylesheet" href="/static/styles.css?v=2.2.3">
+  <script src="/static/ui/v1/bcms-tema.js" defer></script>
 </head>
 <body>
   <header class="topo">
@@ -27,7 +29,7 @@
       </div>
       <button type="button" class="btn-topo btn-limpar-topo" id="btn-limpar-requisicao" title="Limpar todos os campos do formulário atual e começar um novo preenchimento do zero">🗑️ Limpar / Novo</button>
       <button type="button" class="btn-topo" id="btn-autoridades" title="Configurar Ordenador de Despesas e Fiscal Administrativo">Autoridades (OD / Fiscal)</button>
-      <button type="button" class="btn-topo" id="btn-tema" title="Alternar entre tema automático (do sistema), claro e escuro">Tema: automático</button>
+      <button type="button" class="btn-topo" id="btn-tema" data-bcms-tema title="Alternar entre tema claro e escuro">Alternar tema</button>
       <button type="button" class="btn-topo" id="btn-atualizar" title="Reimporta NE, NC, saldos de crédito, pregões e PCA do repositório">Atualizar dados</button>
     </div>
   </header>

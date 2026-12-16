@@ -4462,28 +4462,9 @@ function chips() {
     }
   }
 }
-// ---- tema: automático (sistema) → claro → escuro; a escolha fica em localStorage e é aplicada por /static/tema.js
-const TEMAS = [{ id: 'auto', rotulo: 'automático' }, { id: 'claro', rotulo: 'claro' }, { id: 'escuro', rotulo: 'escuro' }];
-function temaSalvo() { try { const t = localStorage.getItem('reqemp.tema'); return t === 'claro' || t === 'escuro' ? t : 'auto'; } catch { return 'auto'; } }
-function aplicarTema(id) {
-  const raiz = document.documentElement;
-  if (id === 'claro') raiz.setAttribute('data-theme', 'light');
-  else if (id === 'escuro') raiz.setAttribute('data-theme', 'dark');
-  else raiz.removeAttribute('data-theme');
-  try { if (id === 'auto') localStorage.removeItem('reqemp.tema'); else localStorage.setItem('reqemp.tema', id); } catch { /* sem armazenamento: vale só nesta sessão */ }
-  const rot = TEMAS.find((t) => t.id === id).rotulo;
-  const b = $('#btn-tema'); if (b) { b.textContent = `Tema: ${rot}`; b.setAttribute('aria-label', `Tema da tela: ${rot}. Ativar para trocar.`); }
-}
-function ligarTema() {
-  aplicarTema(temaSalvo());
-  $('#btn-tema')?.addEventListener('click', () => {
-    const i = TEMAS.findIndex((t) => t.id === temaSalvo());
-    aplicarTema(TEMAS[(i + 1) % TEMAS.length].id);
-  });
-}
+// Tema claro/escuro gerenciado pela base compartilhada ui/v1 (bcms-tema.js)
 
 async function iniciar() {
-  ligarTema();
   try { CFG = await api('/api/config'); } catch (e) { $('#formulario').innerHTML = `<div class="dica erro">Não foi possível carregar a configuração: ${esc(e.message)}</div>`; return; }
   chips();
   if (!CFG.status.indices_ok) $('#formulario').insertAdjacentHTML('beforebegin', '');
