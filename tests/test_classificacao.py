@@ -40,3 +40,29 @@ def test_candidatas_de_detalhamento_por_objeto():
     srv = {c["nd"] for c in classificacao.nds_candidatas("339000", "SERVICO")}
     assert "339030" in mat and "339039" in srv and "339030" not in srv
     assert classificacao.nds_candidatas("339030", "MATERIAL") == []
+
+
+# ----------------------------------------------------------------------------- fornecedor e código de catálogo
+CNPJ_SERV = "43324338000101"
+CPF_SERV = "12345678909"
+
+
+def test_ar_condicionado_com_cnpj_nao_diverge_para_pessoa_fisica():
+    """Antes: 'manutenção de sistemas / limpeza' saía 36.22 (PF) com confiança Alta e disparava ND_ITEM_DIVERGE_NC."""
+    desc = "AR CONDICIONADO - MANUTENÇÃO DE SISTEMAS / LIMPEZA"
+    r = classificacao.verificar_subitem(desc, "17", "339039", "SERVICO", fornecedor=CNPJ_SERV, codigo_catalogo="2771")
+    assert r["global_"]["nd"] == "339039" and r["global_"]["subitem"] == "17"
+    assert not r["nd_diverge"]
+    assert r["recomendada"] == "17" and r["sugestoes"][0]["origem"] == "catalogo"
+
+
+def test_nc_em_36_com_cnpj_nao_recomenda_subitem():
+    """36 é pessoa física: com CNPJ a sugestão por similaridade cai para Baixa e não vira recomendação."""
+    r = classificacao.sugerir_subitens("MANUTENÇÃO / REFORMA PREDIAL", "339036", "SERVICO", fornecedor=CNPJ_SERV)
+    assert r["recomendada"] is None
+
+
+def test_regra_catalogo_com_cpf_sugere_36_do_mesmo_assunto():
+    r = classificacao.sugerir_subitens("MANUTENÇÃO DE VEÍCULOS LEVES E PESADOS", "339036", "SERVICO",
+                                       fornecedor=CPF_SERV, codigo_catalogo="3565")
+    assert r["recomendada"] == "20"

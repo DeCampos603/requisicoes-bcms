@@ -31,8 +31,7 @@ from . import config
 _trava = threading.Lock()
 _mods: dict = {}
 
-ELEMENTOS_MATERIAL = ["30", "52"]
-ELEMENTOS_SERVICO = ["39", "37", "40", "35", "36", "33"]
+# O leque de elementos por tipo/fornecedor vive no classificador (`elementos_permitidos`); não duplicar aqui.
 
 
 def _pasta_robo() -> Path:
@@ -201,11 +200,22 @@ def _regra(descricao: str):
     return cls.aplicar_regra(descricao) if cls else None
 
 
-def sugerir_subitens(descricao: str, nd: str | None, objeto: str | None = None, top: int = 4) -> dict:
+def _forte(confianca: str | None) -> bool:
+    """Alta por regra curada (regex ou catálogo validado) ou por similaridade."""
+    return (confianca or "").startswith("Alta")
+
+
+def _recomendavel(confianca: str | None) -> bool:
+    return _forte(confianca) or (confianca or "").startswith("Média")
+
+
+def sugerir_subitens(descricao: str, nd: str | None, objeto: str | None = None, top: int = 4,
+                     fornecedor: str | None = None, codigo_catalogo: str | None = None) -> dict:
     """Sugere subitens para `descricao` dentro do elemento da `nd` (ND da NC ou ND de destino).
 
     Devolve {disponivel, nd, elemento, sugestoes[], recomendada, global_} onde `global_` é a melhor
     classificação SEM restringir ao elemento (usada para avisar quando o item parece de outra ND).
+    `fornecedor` (CNPJ/CPF) separa 36 de 39; `codigo_catalogo` (CATSER/CATMAT) aciona a regra curada por código.
     """
     cls, _ = _modulos()
     saida: dict = {"disponivel": cls is not None, "nd": nd, "elemento": elemento_da_nd(nd) if nd else None,
@@ -213,8 +223,8 @@ def sugerir_subitens(descricao: str, nd: str | None, objeto: str | None = None, 
     if cls is None or not descricao or not descricao.strip():
         return saida
     tipo = _tipo(objeto)
-    # melhor classificação global (restrita só pelo tipo do objeto)
-    glob = cls.sugerir(descricao, tipo)
+    # melhor classificação global (restrita pelo tipo do objeto e pelo fornecedor)
+    glob = cls.sugerir(descricao, tipo, fornecedor=fornecedor, codigo_catalogo=codigo_catalogo)
     if glob.get("ND_Sugerida"):
         nd_g = "".join(ch for ch in glob["ND_Sugerida"] if ch.isdigit())[:6]
         m = glob["Subitem_Sugerido"].split(" - ", 1)
@@ -224,38 +234,48 @@ def sugerir_subitens(descricao: str, nd: str | None, objeto: str | None = None, 
     if not nd or nd_indetalhada(nd):
         return saida
     elem = elemento_da_nd(nd)
+    ref_mod = _modulos()[1]
     sugestoes: list[dict] = []
+    regra_cat = cls.aplicar_regra_catalogo(codigo_catalogo, fornecedor) if codigo_catalogo else None
+    if regra_cat and regra_cat["elemento"] == elem:
+        ref_ = ref_mod.buscar(regra_cat["elemento"], regra_cat["subitem"])
+        if ref_:
+            conf_cat = "Alta (regra catálogo)" if regra_cat["validado"] else "Média (regra catálogo)"
+            sugestoes.append({"subitem": ref_["subitem"], "nome": ref_["subitem_nome"], "score": None,
+                              "confianca": conf_cat, "termos": [regra_cat["obs"] or f"catálogo {codigo_catalogo}"],
+                              "origem": "catalogo"})
     regra = _regra(descricao)
-    if regra and regra["elemento"] == elem:
-        ref_ = _modulos()[1].buscar(regra["elemento"], regra["subitem"])
+    if regra and regra["elemento"] == elem and not any(x["subitem"] == regra["subitem"].zfill(2) for x in sugestoes):
+        ref_ = ref_mod.buscar(regra["elemento"], regra["subitem"])
         if ref_:
             sugestoes.append({"subitem": ref_["subitem"], "nome": ref_["subitem_nome"], "score": None,
                               "confianca": "Alta (regra)", "termos": [regra["obs"] or "regra curada"], "origem": "regra"})
     candidatos = [r for r in _classificar(descricao, None) if r["elemento"] == elem]
-    conf = cls._confianca(candidatos[:3]) if candidatos else "Baixa"
+    conf = cls._confianca(candidatos[:3], fornecedor) if candidatos else "Baixa"
     for k, r in enumerate(candidatos[:top]):
         if any(s["subitem"] == r["subitem"] for s in sugestoes):
             continue
         sugestoes.append({"subitem": r["subitem"], "nome": r["subitem_nome"], "score": r["score"],
                           "confianca": conf if k == 0 else "Alternativa", "termos": r["termos"], "origem": "similaridade"})
     saida["sugestoes"] = sugestoes[:top]
-    if sugestoes and sugestoes[0]["confianca"] in ("Alta (regra)", "Alta", "Média"):
+    if sugestoes and _recomendavel(sugestoes[0]["confianca"]):
         saida["recomendada"] = sugestoes[0]["subitem"]
     return saida
 
 
-def verificar_subitem(descricao: str, si: str, nd: str, objeto: str | None = None) -> dict:
+def verificar_subitem(descricao: str, si: str, nd: str, objeto: str | None = None,
+                      fornecedor: str | None = None, codigo_catalogo: str | None = None) -> dict:
     """Confere o SI informado: existe no Manual? coincide com a sugestão? o item parece de outra ND?"""
-    s = sugerir_subitens(descricao, nd, objeto)
+    s = sugerir_subitens(descricao, nd, objeto, fornecedor=fornecedor, codigo_catalogo=codigo_catalogo)
     validos = {x["subitem"] for x in subitens_do_elemento(nd)}
     s["si_existe"] = (si in validos) if validos else None
     s["si_informado"] = si
     rec = s.get("recomendada")
-    s["si_diverge"] = bool(rec and rec != si and s["sugestoes"] and s["sugestoes"][0]["confianca"] in ("Alta (regra)", "Alta"))
+    s["si_diverge"] = bool(rec and rec != si and s["sugestoes"] and _forte(s["sugestoes"][0]["confianca"]))
     g = s.get("global_")
     # só avisa de "outra ND" quando a classificação global é Alta (regra curada ou similaridade forte): com
     # confiança Média o classificador erra com frequência (ex.: serviço de manutenção lido como locação)
-    s["nd_diverge"] = bool(g and g.get("nd") and g["nd"] != nd and (g.get("confianca") or "").startswith("Alta"))
+    s["nd_diverge"] = bool(g and g.get("nd") and g["nd"] != nd and _forte(g.get("confianca")))
     return s
 
 
