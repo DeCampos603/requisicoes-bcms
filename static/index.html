@@ -8,7 +8,6 @@
   <meta name="description" content="Gera DIEx de requisição, reforço e anulação de empenho do BCMS, com validação contra as bases do repositório.">
   <meta name="color-scheme" content="light dark">
   <script src="/static/ui/v1/bcms-tema-inicio.js"></script>
-  <script src="/static/ui/ponte/bcms-ponte-legado.js"></script>
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#0f3d3e" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#081415" media="(prefers-color-scheme: dark)">
@@ -18,8 +17,7 @@
   <link rel="preload" href="/static/ui/v1/fontes/Inter-Bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/ui/v1/bcms-tokens.css">
   <link rel="stylesheet" href="/static/ui/v1/bcms-base.css">
-  <link rel="stylesheet" href="/static/styles.css?v=2.3.0">
-  <link rel="stylesheet" href="/static/ui/ponte/apelidos-reqemp.css">
+  <link rel="stylesheet" href="/static/styles.css?v=2.3.1">
   <script src="/static/ui/v1/bcms-tema.js" defer></script>
 </head>
 <body>
@@ -63,15 +61,15 @@
   </div>
 
   <nav class="abas" role="tablist" aria-label="Tipo de documento">
-    <button class="aba" role="tab" id="aba-requisicao" aria-selected="true" aria-controls="painel-form" data-tipo="requisicao">Requisição de empenho</button>
-    <button class="aba" role="tab" id="aba-reforco" aria-selected="false" aria-controls="painel-form" data-tipo="reforco">Reforço de empenho</button>
-    <button class="aba" role="tab" id="aba-anulacao" aria-selected="false" aria-controls="painel-form" data-tipo="anulacao">Anulação de empenho</button>
-    <button class="aba" role="tab" id="aba-contratos" aria-selected="false" aria-controls="painel-form" data-tipo="contratos">Contratos vigentes <span class="badge-aba" id="badge-total-contratos">24</span></button>
-    <button class="aba" role="tab" id="aba-historico" aria-selected="false" aria-controls="painel-form" data-tipo="historico">Acompanhamento & SLA <span class="badge-aba badge-aba-tramitacao" id="badge-total-tramitacao">0</span></button>
+    <button class="aba" role="tab" id="aba-requisicao" aria-selected="true" aria-controls="formulario" data-tipo="requisicao">Requisição de empenho</button>
+    <button class="aba" role="tab" id="aba-reforco" aria-selected="false" aria-controls="formulario" data-tipo="reforco">Reforço de empenho</button>
+    <button class="aba" role="tab" id="aba-anulacao" aria-selected="false" aria-controls="formulario" data-tipo="anulacao">Anulação de empenho</button>
+    <button class="aba" role="tab" id="aba-contratos" aria-selected="false" aria-controls="formulario" data-tipo="contratos">Contratos vigentes <span class="badge-aba" id="badge-total-contratos">24</span></button>
+    <button class="aba" role="tab" id="aba-historico" aria-selected="false" aria-controls="formulario" data-tipo="historico">Acompanhamento & SLA <span class="badge-aba badge-aba-tramitacao" id="badge-total-tramitacao">0</span></button>
   </nav>
 
-  <main class="layout" id="painel-form" role="tabpanel">
-    <form id="formulario" novalidate autocomplete="off" aria-label="Formulário do documento"></form>
+  <main class="layout" id="painel-form">
+    <form id="formulario" role="tabpanel" novalidate autocomplete="off" aria-label="Formulário do documento"></form>
     <aside class="painel" aria-label="Conferência e prévia do documento">
       <div class="abas-painel" id="abas-painel" role="tablist" aria-label="Painel lateral">
         <button type="button" class="aba-painel" role="tab" id="pt-conf" aria-selected="true" aria-controls="conferencia" data-painel="conf">Conferência <span class="selo" id="pt-conf-n" hidden></span></button>

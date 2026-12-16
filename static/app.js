@@ -1819,7 +1819,7 @@ function ligarBuscaPregao() {
   const buscar = async () => {
     try {
       const lista = await api(`/api/pregoes?q=${encodeURIComponent(inp.value)}`);
-      res.innerHTML = lista.length ? `<ul>${lista.map((p) => `<li><button type="button" data-pid="${esc(p.id)}"><div class="item-busca-pregao"><span class="pregao-titulo"><strong>Pregão ${esc(p.numero)}</strong> · UASG ${esc(p.ugg)} — ${esc(p.nome_ugg || p.sigla_ugg || '')}</span>${p.objeto ? `<span class="badge-objeto"><span aria-hidden="true">📦</span> ${esc(p.objeto)}</span>` : ''}<small class="pregao-sub">${chipPapel(p.tipo_unidade)} · ${p.n_itens} item(ns) · ${esc((p.fornecedores || []).join('; ').slice(0, 75))}</small>${p.itens_match && p.itens_match.length ? `<div class="pregao-itens-match" style="margin-top:6px; padding:4px 8px; background:rgba(0,102,204,0.08); border:1px solid rgba(0,102,204,0.18); border-radius:4px; font-size:0.85em; text-align:left; color:var(--text, #333);">${p.itens_match.map((im) => `<div>🔍 <strong>Item ${im.item}:</strong> ${esc(im.descricao.slice(0, 80))}${im.descricao.length > 80 ? '…' : ''}${im.fornecedor ? ` <small class="text-muted">(${esc(im.fornecedor)})</small>` : ''}</div>`).join('')}${p.total_itens_match > p.itens_match.length ? `<div style="font-size:0.8em; color:var(--cor-primaria,#0056b3); font-weight:600; margin-top:2px">+${p.total_itens_match - p.itens_match.length} outro(s) item(ns) correspondente(s)</div>` : ''}</div>` : ''}</div></button></li>`).join('')}</ul>` : '<div class="vazio">Nada encontrado. Use "cadastrar novo pregão e UASG".</div>';
+      res.innerHTML = lista.length ? `<ul>${lista.map((p) => `<li><button type="button" data-pid="${esc(p.id)}"><div class="item-busca-pregao"><span class="pregao-titulo"><strong>Pregão ${esc(p.numero)}</strong> · UASG ${esc(p.ugg)} — ${esc(p.nome_ugg || p.sigla_ugg || '')}</span>${p.objeto ? `<span class="badge-objeto"><span aria-hidden="true">📦</span> ${esc(p.objeto)}</span>` : ''}<small class="pregao-sub">${chipPapel(p.tipo_unidade)} · ${p.n_itens} item(ns) · ${esc((p.fornecedores || []).join('; ').slice(0, 75))}</small>${p.itens_match && p.itens_match.length ? `<div class="pregao-itens-match" style="margin-top:6px; padding:4px 8px; background:var(--primary-soft); border:1px solid var(--line); border-radius:4px; font-size:0.85em; text-align:left; color:var(--text);">${p.itens_match.map((im) => `<div>🔍 <strong>Item ${im.item}:</strong> ${esc(im.descricao.slice(0, 80))}${im.descricao.length > 80 ? '…' : ''}${im.fornecedor ? ` <small class="text-muted">(${esc(im.fornecedor)})</small>` : ''}</div>`).join('')}${p.total_itens_match > p.itens_match.length ? `<div style="font-size:0.8em; color:var(--primary); font-weight:600; margin-top:2px">+${p.total_itens_match - p.itens_match.length} outro(s) item(ns) correspondente(s)</div>` : ''}</div>` : ''}</div></button></li>`).join('')}</ul>` : '<div class="vazio">Nada encontrado. Use "cadastrar novo pregão e UASG".</div>';
       res.hidden = false;
     } catch (e) { toast(e.message); }
   };
@@ -3432,7 +3432,7 @@ async function montarHistorico() {
                       <strong style="color:var(--ok)">${brlNum(r.total)}</strong>
                     </td>
                     <td class="centro nowrap">
-                      <div class="linha-botoes" style="margin:0;justify-content:center" onclick="event.stopPropagation()">
+                      <div class="linha-botoes" style="margin:0;justify-content:center" data-parar-propagacao>
                         <button type="button" class="btn btn-copiar btn-acao-copiar" data-copiar-proto="${esc(r.protocolo)}" title="Copiar protocolo da requisição">📋 Copiar</button>
                         ${r.pdf ? `<a class="btn btn-copiar" href="/api/pdf/${encodeURIComponent(r.pdf)}" target="_blank" rel="noopener" title="Visualizar PDF consolidado">📄 PDF</a>` : ''}
                         <button type="button" class="btn btn-primario btn-copiar btn-acao-abrir-det" data-abrir-proto="${esc(r.protocolo)}" title="Abrir tramitação e despachos">Tramitar ↗</button>
@@ -3476,7 +3476,7 @@ async function montarHistorico() {
                     <span class="card-req-vertical-valor">${brlNum(r.total)}</span>
                   </div>
                 </div>
-                <div class="card-req-vertical-rodape" onclick="event.stopPropagation()">
+                <div class="card-req-vertical-rodape" data-parar-propagacao>
                   <button type="button" class="btn btn-copiar btn-acao-copiar" data-copiar-proto="${esc(r.protocolo)}">📋 Copiar Protocolo</button>
                   <button type="button" class="btn btn-primario btn-copiar btn-acao-abrir-det" data-abrir-proto="${esc(r.protocolo)}">Tramitação & Despacho ↗</button>
                 </div>
@@ -3502,6 +3502,11 @@ async function montarHistorico() {
             ativarItem(el);
           }
         });
+      });
+
+      // Evita propagação de clique nas áreas de botões (sem onclick inline — CSP script-src 'self')
+      $$('[data-parar-propagacao]', alvo).forEach((el) => {
+        el.addEventListener('click', (ev) => ev.stopPropagation());
       });
 
       // Botões de cópia de protocolo com feedback visual
