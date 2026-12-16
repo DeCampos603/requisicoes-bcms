@@ -424,10 +424,10 @@ button:not(.bcms-tema-botao):focus-visible,
 .etq.ger { color: var(--ok); } .etq.par { color: var(--info); } .etq.nao { color: var(--alerta); }
 
 /* tabelas e itens */
-.tabela-rolagem { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: .92rem; }
-th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
-th { background: var(--surface-2); font-size: .82rem; }
+.tabela-rolagem { overflow-x: auto; max-width: 100%; }
+table { border-collapse: collapse; width: 100%; min-width: 0; font-size: clamp(0.6875rem, 0.56rem + 0.25vw, 0.86rem); }
+th, td { border: 1px solid var(--line); padding: clamp(4px, 0.4vw, 8px) clamp(5px, 0.45vw, 9px); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { background: var(--surface-2); font-size: clamp(0.625rem, 0.52rem + 0.2vw, 0.76rem); line-height: 1.2; white-space: normal; }
 td.num, th.num,
 .tabela-contratos td.num, .tabela-contratos th.num,
 .tabela-tramitacao td, .tabela-itens-pca td,
