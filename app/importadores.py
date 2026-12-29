@@ -32,6 +32,7 @@ from . import config
 from .dinheiro import ZERO, ValorInvalido, parse_decimal
 from .leitor_nc import ler_nc
 from .leitor_ne import completar_registro, ler_ne
+from .leitor_tg import LayoutTGError, ler_linhas
 
 Progresso = Callable[[str], None]
 
@@ -86,44 +87,40 @@ def _conciliar_planilha_empenhos(nes: dict[str, dict], progresso: Progresso = pr
         progresso(f"  [Aviso] Falha ao ler {caminho_planilha.name}: {e}")
         return 0
 
-    def _parse_num(v) -> Decimal:
-        if v is None: return ZERO
-        s = str(v).replace(".", "").replace(",", ".") if isinstance(v, str) else str(v)
-        try: return Decimal(s)
-        except Exception: return ZERO
-
     planilha_nes: dict[str, dict] = {}
-    for r in rows[3:]:
-        ne_str = str(r[4] or "")
-        if not ("16032900001" in ne_str or "16732900001" in ne_str):
-            continue
-        ug = ne_str[:6]
-        chave = ne_str[11:]
-        k = f"{ug}:{chave}"
-        op = str(r[17] or "").upper()
-        v_op = _parse_num(r[16])
-        c62211 = _parse_num(r[23])
-        c62213 = _parse_num(r[25])
-
-        if k not in planilha_nes:
-            planilha_nes[k] = {
-                "ug": ug, "chave": chave, "ano": int(chave[:4]), "numero": int(chave[6:]),
-                "favorecido_codigo": str(r[5] or ""), "favorecido_nome": str(r[6] or ""),
-                "nd": str(r[8] or ""), "pi": str(r[10] or ""), "dia": str(r[2] or ""),
-                "tipo": str(r[18] or ""), "valor_liquido": _parse_num(r[7]),
-                "inclusoes": ZERO, "reforcos": ZERO, "anulacoes": ZERO,
-            }
-        reg = planilha_nes[k]
-        if "INCLUSA" in op:
-            reg["inclusoes"] += v_op
-        elif "REFORC" in op:
-            reg["reforcos"] += v_op
-        elif "ANULA" in op or "CANCEL" in op:
-            reg["anulacoes"] += v_op
-        elif c62213 > 0:
-            reg["anulacoes"] += c62213
-        elif c62211 > 0:
-            reg["inclusoes"] += c62211
+    try:
+        # Toda linha da NE é uma operação, não só a primeira: sem as demais, reforço e anulação somem.
+        for linha in ler_linhas(rows, ("ug", "emissao", "ne", "favorecido_doc", "favorecido_nome", "valor",
+                                       "nd", "pi", "op_valor", "op_nome", "tipo_codigo")):
+            ne_str = linha.texto("ne")
+            if not ("16032900001" in ne_str or "16732900001" in ne_str):
+                continue
+            ug = ne_str[:6]
+            chave = ne_str[11:]
+            k = f"{ug}:{chave}"
+            if k not in planilha_nes:
+                planilha_nes[k] = {
+                    "ug": ug, "chave": chave, "ano": int(chave[:4]), "numero": int(chave[6:]),
+                    "favorecido_codigo": linha.texto("favorecido_doc"),
+                    "favorecido_nome": linha.texto("favorecido_nome"),
+                    "nd": linha.texto("nd"), "pi": linha.texto("pi"), "dia": linha.texto("emissao"),
+                    "tipo": linha.texto("tipo_codigo"), "valor_liquido": linha.decimal("valor"),
+                    "inclusoes": ZERO, "reforcos": ZERO, "anulacoes": ZERO,
+                }
+            reg = planilha_nes[k]
+            op = linha.texto("op_nome").upper()
+            if "INCLUSA" in op:
+                reg["inclusoes"] += linha.decimal("op_valor")
+            elif "REFORC" in op:
+                reg["reforcos"] += linha.decimal("op_valor")
+            elif "ANULA" in op or "CANCEL" in op:
+                reg["anulacoes"] += linha.decimal("op_valor")
+            else:
+                progresso(f"  [Aviso] {caminho_planilha.name}, linha {linha.numero}: operação {op!r} fora da "
+                          f"classificação de {chave} (o valor líquido não é afetado).")
+    except LayoutTGError as e:
+        progresso(f"  *** ATENÇÃO: {caminho_planilha.name} ignorada, nenhuma NE conciliada com o TG. {e}")
+        return 0
 
     novas_sem_pdf = 0
     for k, d in planilha_nes.items():
