@@ -14,7 +14,9 @@ Uso:  py -3 -m app.importadores todos
 from __future__ import annotations
 
 import argparse
+import csv
 import importlib.util
+import io
 import json
 import os
 import re
@@ -22,7 +24,8 @@ import shutil
 import sys
 import threading
 import time
-from collections import defaultdict
+import urllib.request
+from collections import Counter, defaultdict
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -32,7 +35,7 @@ from . import config
 from .dinheiro import ZERO, ValorInvalido, parse_decimal
 from .leitor_nc import ler_nc
 from .leitor_ne import completar_registro, ler_ne
-from .leitor_tg import LayoutTGError, ler_linhas
+from .leitor_tg import LayoutTGError, ler_linhas, parece_html
 
 Progresso = Callable[[str], None]
 
@@ -73,25 +76,93 @@ def _pastas_ne() -> dict[str, list[Path]]:
     return pastas
 
 
-def _conciliar_planilha_empenhos(nes: dict[str, dict], progresso: Progresso = print) -> int:
-    """Lê EMPENHOS/EMPENHO.xlsx (se existir) e enriquece nes com os dados e situações do Tesouro Gerencial."""
-    caminho_planilha = config.EMPENHOS_RAIZ / "EMPENHO.xlsx"
-    if not caminho_planilha.is_file():
-        return 0
+def _linhas_tg(progresso: Progresso) -> tuple[str, list]:
+    """Linhas do relatório EMPENHO: o publicado pelo TG ou, se a rede falhar, o EMPENHO.xlsx local (com aviso)."""
+    motivo = ""
+    if config.TG_CSV_URL:
+        try:
+            with urllib.request.urlopen(config.TG_CSV_URL, timeout=30) as resp:
+                texto = resp.read().decode("utf-8")
+            if not parece_html(texto):
+                return "TG publicado", list(csv.reader(io.StringIO(texto)))
+            motivo = "o Google devolveu uma página HTML no lugar do CSV"
+        except Exception as e:  # sem rede a importação segue com o arquivo local
+            motivo = f"{type(e).__name__}: {e}"
+
+    caminho = config.EMPENHOS_RAIZ / "EMPENHO.xlsx"
+    if not caminho.is_file():
+        if motivo:
+            progresso(f"  *** ATENÇÃO: TG publicado indisponível ({motivo}) e não há {caminho.name} local. "
+                      "Valores só dos PDFs.")
+        return caminho.name, []
+    if motivo:
+        posicao = datetime.fromtimestamp(caminho.stat().st_mtime).strftime("%d/%m/%Y %H:%M")
+        progresso(f"  *** ATENÇÃO: TG publicado indisponível ({motivo}). Usando o {caminho.name} local, de {posicao}: "
+                  "reforços, anulações e NEs posteriores NÃO aparecem.")
     try:
         import openpyxl
-        wb = openpyxl.load_workbook(caminho_planilha, data_only=True)
-        ws = wb.active
-        rows = list(ws.iter_rows(values_only=True))
+        return caminho.name, list(openpyxl.load_workbook(caminho, data_only=True).active.iter_rows(values_only=True))
     except Exception as e:
-        progresso(f"  [Aviso] Falha ao ler {caminho_planilha.name}: {e}")
+        progresso(f"  [Aviso] Falha ao ler {caminho.name}: {e}")
+        return caminho.name, []
+
+
+def _tipo_operacao(nome: str) -> str | None:
+    """'Inclusão', 'INCLUSAO' → 'Inclusão'. PDF e TG grafam a mesma operação de formas diferentes."""
+    n = nome.upper()
+    if n.startswith("INCLUS"):
+        return "Inclusão"
+    if n.startswith("REFOR"):
+        return "Reforço"
+    if n.startswith(("ANULA", "CANCEL")):
+        return "Anulação"
+    return None
+
+
+def _aplicar_valor_tg(ne: dict, d: dict, situacao: str, rotulo: str) -> bool:
+    """Troca o valor do PDF pelo do TG quando o TG tem operações que o PDF arquivado ainda não tinha.
+
+    As operações de uma NE só se acumulam, então a fonte que contém todas as da outra é a mais recente.
+    Compará-las dispensa confiar em data de arquivo e protege o PDF baixado depois da carga do TG.
+    """
+    do_pdf = Counter((it["seq"], _tipo_operacao(op["operacao"]), Decimal(op["valor_total"]))
+                     for it in ne.get("itens", []) for op in it.get("operacoes", [])
+                     if op.get("valor_total") not in (None, "None") and Decimal(op["valor_total"]))
+    do_tg = Counter(op for op in d["operacoes"] if op[2])
+    faltam = do_tg - do_pdf
+    if do_pdf - do_tg or not faltam:
+        return False
+    ne.update({
+        "valor_pdf": ne.get("valor_atual"), "valor_fonte": "TG", "valor_atual": str(d["valor_liquido"]),
+        "valor_incluido": str(d["inclusoes"]), "valor_reforcado": str(d["reforcos"]),
+        "valor_anulado": str(d["anulacoes"]), "situacao": situacao, "situacao_rotulo": rotulo,
+    })
+    itens = {it["seq"]: it for it in ne["itens"]}
+    for (seq, tipo, valor), vezes in faltam.items():
+        if seq not in itens:
+            continue
+        # O TG não informa quantidade nem preço: "None", como o leitor de PDF grava o que não existe no documento.
+        itens[seq]["operacoes"] += [{"data": "", "operacao": tipo, "quantidade": "None", "valor_unitario": "None",
+                                     "valor_total": str(valor)} for _ in range(vezes)]
+        sinal = -1 if tipo == "Anulação" else 1
+        itens[seq]["valor_liquido"] = str(Decimal(itens[seq].get("valor_liquido") or 0) + sinal * valor * vezes)
+    ne.setdefault("avisos", []).append(
+        f"Valor atualizado pelo Tesouro Gerencial: o PDF arquivado (versão {ne.get('versao')}) é anterior ao último "
+        "reforço ou anulação. As quantidades dos itens ainda são as do PDF.")
+    return True
+
+
+def _conciliar_planilha_empenhos(nes: dict[str, dict], progresso: Progresso = print) -> int:
+    """Enriquece nes com os valores e situações do Tesouro Gerencial e inclui as NEs que ainda não têm PDF."""
+    fonte, rows = _linhas_tg(progresso)
+    if not rows:
         return 0
 
     planilha_nes: dict[str, dict] = {}
     try:
         # Toda linha da NE é uma operação, não só a primeira: sem as demais, reforço e anulação somem.
-        for linha in ler_linhas(rows, ("ug", "emissao", "ne", "favorecido_doc", "favorecido_nome", "valor",
-                                       "nd", "pi", "op_valor", "op_nome", "tipo_codigo")):
+        for linha in ler_linhas(rows, ("ug", "emissao", "ne", "favorecido_doc", "favorecido_nome", "valor", "nd", "pi",
+                                       "item_seq", "op_valor", "op_nome", "tipo_codigo")):
             ne_str = linha.texto("ne")
             if not ("16032900001" in ne_str or "16732900001" in ne_str):
                 continue
@@ -105,24 +176,24 @@ def _conciliar_planilha_empenhos(nes: dict[str, dict], progresso: Progresso = pr
                     "favorecido_nome": linha.texto("favorecido_nome"),
                     "nd": linha.texto("nd"), "pi": linha.texto("pi"), "dia": linha.texto("emissao"),
                     "tipo": linha.texto("tipo_codigo"), "valor_liquido": linha.decimal("valor"),
-                    "inclusoes": ZERO, "reforcos": ZERO, "anulacoes": ZERO,
+                    "inclusoes": ZERO, "reforcos": ZERO, "anulacoes": ZERO, "operacoes": [],
                 }
             reg = planilha_nes[k]
-            op = linha.texto("op_nome").upper()
-            if "INCLUSA" in op:
-                reg["inclusoes"] += linha.decimal("op_valor")
-            elif "REFORC" in op:
-                reg["reforcos"] += linha.decimal("op_valor")
-            elif "ANULA" in op or "CANCEL" in op:
-                reg["anulacoes"] += linha.decimal("op_valor")
-            else:
-                progresso(f"  [Aviso] {caminho_planilha.name}, linha {linha.numero}: operação {op!r} fora da "
+            op, valor_op = linha.texto("op_nome"), linha.decimal("op_valor")
+            tipo_op = _tipo_operacao(op)
+            if tipo_op is None:
+                progresso(f"  [Aviso] {fonte}, linha {linha.numero}: operação {op!r} fora da "
                           f"classificação de {chave} (o valor líquido não é afetado).")
+                continue
+            reg[{"Inclusão": "inclusoes", "Reforço": "reforcos", "Anulação": "anulacoes"}[tipo_op]] += valor_op
+            seq = linha.texto("item_seq")
+            reg["operacoes"].append((int(seq) if seq.isdigit() else seq, tipo_op, valor_op))
     except LayoutTGError as e:
-        progresso(f"  *** ATENÇÃO: {caminho_planilha.name} ignorada, nenhuma NE conciliada com o TG. {e}")
+        progresso(f"  *** ATENÇÃO: {fonte} ignorado, nenhuma NE conciliada com o TG. {e}")
         return 0
 
     novas_sem_pdf = 0
+    atualizadas = []
     for k, d in planilha_nes.items():
         v = d["valor_liquido"]
         if v <= ZERO:
@@ -145,6 +216,8 @@ def _conciliar_planilha_empenhos(nes: dict[str, dict], progresso: Progresso = pr
             ne = nes[k]
             ne["saldo_planilha"] = str(v)
             ne["situacao_planilha"] = sit
+            if _aplicar_valor_tg(ne, d, sit, rot):
+                atualizadas.append(f"{k} ({ne['valor_pdf']} → {ne['valor_atual']})")
         else:
             ug = d["ug"]
             chave = d["chave"]
@@ -172,14 +245,16 @@ def _conciliar_planilha_empenhos(nes: dict[str, dict], progresso: Progresso = pr
                 "caminho": None,
                 "itens": [],
                 "derivados": {},
-                "avisos": ["Documento presente na planilha EMPENHO.xlsx, mas PDF ausente da pasta de empenhos."]
+                "avisos": ["Documento presente no Tesouro Gerencial, mas PDF ausente da pasta de empenhos."]
             }
             novas_sem_pdf += 1
 
+    if atualizadas:
+        progresso(f"  {len(atualizadas)} NEs com valor do TG, mais novo que o do PDF: {', '.join(atualizadas)}")
     if novas_sem_pdf > 0:
-        progresso(f"  Planilha EMPENHO.xlsx: {len(planilha_nes)} NEs conciliadas ({novas_sem_pdf} sem PDF arquivadas)")
+        progresso(f"  {fonte}: {len(planilha_nes)} NEs conciliadas ({novas_sem_pdf} sem PDF arquivadas)")
     else:
-        progresso(f"  Planilha EMPENHO.xlsx: {len(planilha_nes)} NEs conciliadas")
+        progresso(f"  {fonte}: {len(planilha_nes)} NEs conciliadas")
     return novas_sem_pdf
 
 

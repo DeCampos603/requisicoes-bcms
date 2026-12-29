@@ -7,6 +7,7 @@ de ambiente (útil nos testes e em outra máquina):
   EMPENHOS_RAIZ        pasta REPO/EMPENHOS (NE, NC e processos escaneados)
   PREGOES_XLSX         Consolidado_Pregoes.xlsx do Robô Extrator (base do dashboard de capacidade)
   CREDITO_HTML         site/index.html do Dashboard-Credito-BCMS (saldos por NC)
+  TG_CSV_URL           relatório EMPENHO do Tesouro Gerencial publicado em CSV (vazio = só o EMPENHO.xlsx local)
   REQEMP_DADOS         pasta dos índices gerados (padrão: <projeto>/dados)
   REQEMP_ANEXOS        pasta dos anexos enviados (padrão: <projeto>/anexos)
   REQEMP_SAIDA         pasta dos PDFs gerados (padrão: <projeto>/saida)
@@ -47,6 +48,12 @@ PREGOES_XLSX = _pasta(
     REPO / "RoboExtratorPregoes_V2" / "Consultas realizadas" / "Consolidado_Pregoes.xlsx",
 )
 CREDITO_HTML = _pasta("CREDITO_HTML", REPO / "Dashboard-Credito-BCMS" / "site" / "index.html")
+# Relatório EMPENHO do Tesouro Gerencial publicado no Google (o mesmo do dashboard e do banco de consulta).
+TG_CSV_URL = os.environ.get(
+    "TG_CSV_URL",
+    "https://docs.google.com/spreadsheets/d/e/"
+    "2PACX-1vSTGXyEQ2v4UYga0nkP7ypbyumOZd68m32UZwqVVQhx-bHBACkBSj7v4RiNWZydIQ/pub?output=csv",
+)
 
 DADOS = _pasta("REQEMP_DADOS", PROJETO / "dados")
 DADOS_NC_DIRS = {"160329": DADOS / "nc" / "160329", "167329": DADOS / "nc" / "167329"}

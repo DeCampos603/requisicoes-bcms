@@ -1254,7 +1254,13 @@ def _localizar_ne(av: Avaliacao, ug: str | None, chave_txt: str | None, campo: s
     if len(cands) > 1:
         av.erro("NE_AMBIGUA", f"{campo}.ug", f"A NE {chave} existe nas UGs {', '.join(c['ug'] for c in cands)}. Informe a UG.")
         return None
-    return base.ne(cands[0]["ug"], chave)
+    ne = base.ne(cands[0]["ug"], chave)
+    if ne and ne.get("valor_fonte") == "TG":
+        av.info("NE_VALOR_DO_TG", f"{campo}.ne",
+                f"O valor da NE {chave} ({brl(Decimal(ne['valor_atual']))}) é o do Tesouro Gerencial: o PDF arquivado, versão "
+                f"{ne.get('versao')}, é anterior ao último reforço ou anulação ({brl(Decimal(ne['valor_pdf']))}). "
+                f"As quantidades dos itens ainda são as do PDF.")
+    return ne
 
 
 def _quantidade_atual(item_ne: dict) -> Decimal:

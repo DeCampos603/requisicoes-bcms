@@ -97,8 +97,9 @@ def _ne(chave, ug="160329", valor="1000.00", nd="339030", pi="ABC123XYZ01", pdf=
 @pytest.fixture(autouse=True)
 def sem_rede(monkeypatch):
     """Nenhum teste fala com a API do Compras.gov.br: a rede aparece como indisponível (e o cache negativo é zerado)."""
-    from app import pca
+    from app import config, pca
 
+    monkeypatch.setattr(config, "TG_CSV_URL", "")
     def _offline(caminho, params, timeout=60, tentativas=True):
         _offline.chamadas += 1
         raise pca.ApiIndisponivel("rede bloqueada nos testes")
