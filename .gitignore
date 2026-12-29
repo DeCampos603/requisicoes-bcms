@@ -1,6 +1,8 @@
 # Dados gerados a partir de documentos do SIAFI (favorecidos, valores, CPF parcialmente mascarado):
 # nunca versionar nem publicar.
 dados/
+# Exceção: regras curadas do classificador de ND (sem dado de favorecido).
+!app/robo_nd/dados/
 saida/
 anexos/
 __pycache__/
